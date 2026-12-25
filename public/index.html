@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>VoiceProof AI · Listening lab</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>VoiceProof <b>AI</b></div>
+  <div class="lamp" id="lamp">Local session</div>
+</div></header>
+<main class="wrap" id="lab">
+  <div class="top">
+    <div><p class="eyebrow">Listening lab &nbsp; / &nbsp; Bill reminders</p>
+    <h1>Did the listener hear the right amount?</h1></div>
+    <label class="source">Audio source<select id="mode" disabled>
+      <option value="example">Worked example</option>
+      <option value="live">Sarvam API</option>
+      <option value="file">My audio file</option>
+    </select></label>
+  </div>
+  <div id="notice" role="status"></div>
+  <div class="panels">
+    <section>
+      <h2><span class="step">01</span> Speech test</h2>
+      <div class="row">
+        <label>Language<select id="language"></select></label>
+        <label>Case<select id="case"></select></label>
+      </div>
+      <div class="prompt" id="prompt"></div>
+      <div id="example">
+        <button class="primary" id="live">Set up Sarvam <span aria-hidden="true">→</span></button>
+        <p class="fine">Have a recording? Choose “My audio file” to review it locally.</p>
+      </div>
+      <div id="files" hidden>
+        <label>Recording of the selected prompt<input id="file" type="file" accept="audio/*"></label>
+        <label>Optional transcript<input type="text" id="manual" maxlength="500" placeholder="Paste the transcription here" autocomplete="off"></label>
+        <button class="primary" id="load">Use recording</button>
+      </div>
+      <div id="online" hidden>
+        <div class="setup" id="setup" hidden>
+          <strong>Connect Sarvam locally</strong>
+          <ol><li>Copy <code>.env.example</code> to <code>.env</code>.</li>
+          <li>Add your <a href="https://indus.sarvam.ai/key-management" target="_blank" rel="noreferrer">Indus key</a> to <code>.env</code> and set the model and voice.</li>
+          <li>Restart the server and refresh this page.</li></ol>
+          Keep the key on your device.
+        </div>
+        <button id="generate" class="primary">Generate speech</button>
+        <p class="fine">One speech request and one transcription request per run. Uses Sarvam credits.</p>
+      </div>
+      <p role="alert" id="message" hidden></p>
+      <div id="media" hidden>
+        <audio id="audio" controls preload="metadata" controlslist="nodownload"></audio>
+        <a id="saveClip" hidden>Save WAV locally</a>
+      </div>
+    </section>
+    <section>
+      <h2><span class="step">02</span> Compare amounts</h2>
+      <dl>
+        <div><dt>Expected</dt><dd id="expected"></dd></div>
+        <div><dt>Transcript</dt><dd id="asr"></dd></div>
+        <div><dt id="reviewLabel">Blind listener</dt><dd id="human"></dd></div>
+      </dl>
+      <div id="verdict" aria-live="polite"><strong id="outcome"></strong><p id="why"></p></div>
+      <details hidden id="details">
+        <summary>Review evidence</summary>
+        <p id="evidence"></p>
+        <p id="answers"></p>
+      </details>
+      <button id="export" disabled>Export report &nbsp; ↓</button>
+    </section>
+  </div>
+  <section class="review">
+    <div class="reviewText"><svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><path d="M3 20v-5a13 13 0 0126 0v5M3 17h6v11H6a3 3 0 01-3-3zM29 17h-6v11h3a3 3 0 003-3z"/></svg>
+      <div><h2>Blind review</h2><p id="hint"></p></div>
+    </div>
+    <button id="start" disabled>Start review &nbsp; →</button>
+  </section>
+  <footer>Session only &nbsp;·&nbsp; Export before changing the case or leaving the page.</footer>
+</main>
+<main class="wrap" id="blind" hidden>
+  <section class="listener" id="listen">
+    <p class="eyebrow">Listener view</p>
+    <h1 tabindex="-1" id="listenerTitle">What amount did you hear?</h1>
+    <p>Play the recording, then enter the amount in rupees. You can listen again.</p>
+    <audio id="blindAudio" controls controlslist="nodownload" preload="metadata"></audio>
+    <form id="answer">
+      <label>Amount in whole rupees<input type="text" id="amount" inputmode="numeric" autocomplete="off" placeholder="₹" maxlength="20" disabled required></label>
+      <p id="invalid" role="alert" hidden></p>
+      <button type="submit" id="submit" class="primary" disabled>Save answer</button>
+      <button id="unclear" type="button" disabled>I couldn’t tell</button>
+    </form>
+    <button id="cancel" class="link">Cancel review</button>
+  </section>
+  <section class="listener" id="saved" hidden>
+    <h2>Answer saved</h2>
+    <p>Please return the device to the person running the test.</p>
+    <button class="primary" id="return">Return to lab</button>
+  </section>
+</main>
+</body></html>
