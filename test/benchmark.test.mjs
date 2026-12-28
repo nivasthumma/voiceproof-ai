@@ -28,6 +28,26 @@ test('numeric and categorical normalization preserves meaningful differences',()
   for(const [x,type] of [['03/04/2027','date'],['31/02/2027','date'],['-0.5%','percent'],['3 yards','measure'],['1,5','currency']])assert.equal(normalize(x,type).value,null);
   const c=library[0];assert.equal(evaluate(c,'15000',['1500']).status,'Transcript discrepancy');assert.equal(evaluate(c,'1500',['1500','15000']).status,'Multiple listeners disagree');assert.equal(evaluate(c,null).status,'Transcription unavailable');
 });
+test('a perfect transcript matches every library case',()=>{
+  for(const c of library)assert.equal(evaluate(c,c.text).matched,true,c.id);
+});
+test('names are located by prompt context and misheard names stay discrepancies',()=>{
+  const c=library.find(c=>c.id==='en-b13');
+  const check=(text,matched,value)=>{const e=evaluate(c,text);assert.equal(e.matched,matched,text);assert.equal(e.machine.value,value,text);};
+  check('Nila Gate.',true,'nila gate');check('Read the following detail, fictional stop, Nila Gate.',true,'nila gate');
+  check('Read the following detail, fictional stop, Neela Gate.',false,'neela gate');check('Neela Gate',false,'neela gate');
+  check('Fictional stop: Nila Gate Road',false,'nila gate road');
+  check('Something else entirely was said',null,null);check('Fictional stop: నీలా గేట్',null,null);check('Fictional stop',false,'fictional stop');
+  assert.equal(evaluate(c,null).status,'Transcription unavailable');
+  const middle={...c,text:'Your stop is Nila Gate on Friday.'};
+  assert.equal(evaluate(middle,'Your stop is Nila Gate on Friday').matched,true);assert.equal(evaluate(middle,'Your stop is Mila Gate on Friday').machine.value,'mila gate');
+});
+test('declared day-first dates are scored while undeclared dates stay ambiguous',()=>{
+  const c=library.find(c=>c.id==='en-b05');
+  assert.equal(evaluate(c,'03/04/2027',['03/04/2027']).status,'All values agree');
+  assert.equal(evaluate(c,'04/03/2027').matched,false);
+  assert.equal(evaluate({...c,text:'Appointment: 03/04/2027.'},'03/04/2027').machine.state,'ambiguous');
+});
 test('queue enforces limits, preview, idempotency, pause, cancellation and credit ceiling',async()=>{
   const pending=[];const w=benchmark(cfg,(_i,_c,signal)=>new Promise(resolve=>{pending.push(resolve);signal.addEventListener('abort',()=>resolve({error:'Cancelled'}));}),{path:':memory:',env:{DAILY_CREDIT_LIMIT:'2',CREDITS_PER_RUN_CAP:'1'}});
   assert.throws(()=>w.preview({...pick,repetitions:100}));

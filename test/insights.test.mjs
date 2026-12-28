@@ -45,3 +45,15 @@ test('public portal exposes only practice, sanitized reports and invited audio',
   assert.deepEqual(await (await post('open')).json(),{kind:'listen'});
   assert.equal((await post('answer',{value:'1500'})).status,200);assert.equal((await post('open')).status,404);
 });
+test('portal rate limit separates proxied clients and ignores untrusted or forged addresses',async t=>{
+  const listen=async options=>{
+    const server=createServer(publicHandler(()=>({read:()=>({kind:'listen'})}),options));
+    server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>{server.close();server.closeAllConnections();});
+    const base='http://127.0.0.1:'+server.address().port;
+    return async forwarded=>{const r=await fetch(base+'/shared/open',{method:'POST',headers:{origin:base,'Content-Type':'application/json','X-Forwarded-For':forwarded},body:'{"token":"x"}'});await r.text();return r.status;};
+  };
+  const trusted=await listen({trustProxy:true}),direct=await listen();
+  for(let i=0;i<120;i++){assert.equal(await trusted('198.51.100.'+i+', 203.0.113.1'),200);assert.equal(await direct('198.51.100.'+i),200);}
+  assert.equal(await trusted('198.51.100.200, 203.0.113.1'),429);assert.equal(await trusted('203.0.113.2'),200);
+  assert.equal(await direct('198.51.100.200'),429);
+});

@@ -178,7 +178,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   server.listen(Number(process.env.PORT||3000),local,()=>{
     console.log('VoiceProof AI   http://'+local+':'+server.address().port);
     if(publicMode){
-      const portal=createServer(publicHandler(()=>workspace.sharing));
+      const portal=createServer(publicHandler(()=>workspace.sharing,{trustProxy:process.env.TRUST_PROXY==='true'}));
       portal.once('error',()=>{console.error('Could not start the public demo port.');server.close();process.exitCode=1;});
       portal.listen(Number(process.env.PUBLIC_PORT||8080),'0.0.0.0',()=>console.log('Public practice and listener portal is ready.'));
     }

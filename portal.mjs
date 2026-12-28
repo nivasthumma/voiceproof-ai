@@ -1,9 +1,15 @@
 import {readFileSync} from 'node:fs';
+import {isIP} from 'node:net';
 const assets=new Map([
   ['/demo',['portal.html','text/html']],['/',['portal.html','text/html']],['/shared/view',['portal.html','text/html']],
   ['/shared/client',['portal.mjs','text/javascript']],['/shared/style',['style.css','text/css']],['/shared/practice',['practice.wav','audio/wav']]
 ]);
-export function publicHandler(service){
+// Only trust the last X-Forwarded-For entry, which the adjacent proxy writes. Earlier entries are client-supplied.
+function clientAddress(req,trustProxy){
+  const forwarded=trustProxy?String(req.headers['x-forwarded-for']||'').split(',').at(-1).trim():'';
+  return isIP(forwarded)?forwarded:req.socket.remoteAddress;
+}
+export function publicHandler(service,{trustProxy=false}={}){
   const limits=new Map();
   return async function portal(req,res){
     const send=(code,data,type='application/json')=>{res.writeHead(code,{'Content-Type':type});res.end(type==='application/json'?JSON.stringify(data):data);};
@@ -16,7 +22,7 @@ export function publicHandler(service){
       if(req.method==='GET'&&req.url==='/health')return send(200,{ok:true});
       if(req.method!=='POST'||!['/shared/open','/shared/audio','/shared/answer'].includes(req.url))return send(404,{error:'Page unavailable.'});
       if(req.headers['content-type']!=='application/json'||!req.headers.origin||new URL(req.headers.origin).host!==req.headers.host)return send(403,{error:'Open the review link directly.'});
-      const now=Date.now(),ip=req.socket.remoteAddress;
+      const now=Date.now(),ip=clientAddress(req,trustProxy);
       if(limits.size>1000)for(const [key,r] of limits)if(r.until<=now)limits.delete(key);
       let r=limits.get(ip);if(!r||r.until<=now){r={n:0,until:now+60000};limits.set(ip,r);}
       if(++r.n>120)return send(429,{error:'Please try again in a minute.'});

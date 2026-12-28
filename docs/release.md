@@ -8,7 +8,7 @@ Use Node 24, run `npm ci`, then `npm start`. Open the loopback address printed b
 
 Set `PUBLIC_DEMO=true` to start an additional public listener on `PUBLIC_PORT` (default 8080). The public homepage plays the bundled offline English practice clip. An invitation can provide one recording, a randomized A/B pair, or a read-only aggregate snapshot. Invitations expire after 24 hours. Listening and preference links accept one response each. Generate a different link for each participant. Each link can be forwarded by its recipient; response counts measure completed invitations.
 
-Terminate HTTPS at your reverse proxy and forward only the public port. Preserve the original Host header. Set `PUBLIC_ORIGIN=https://your-domain.example` and restart so generated links point at the public portal. Keep the full evaluator on loopback, access it on the host or through an authenticated SSH tunnel. Anonymous traffic cannot initiate provider calls, enumerate batches or inspect administrative settings.
+Terminate HTTPS at your reverse proxy and forward only the public port. Preserve the original Host header. Have the proxy set or append the client address in `X-Forwarded-For`, then set `TRUST_PROXY=true` so the 120 requests per minute limit applies to each listener instead of the whole proxy. The portal uses the last address in that header. Leave this off when clients can reach the public port directly, because they could forge the header. Set `PUBLIC_ORIGIN=https://your-domain.example` and restart so generated links point at the public portal. Keep the full evaluator on loopback, access it on the host or through an authenticated SSH tunnel. Anonymous traffic cannot initiate provider calls, enumerate batches or inspect administrative settings.
 
 ### Container
 

@@ -14,7 +14,8 @@ test('practice, independent answer, local report and retention',async ({page,con
   await listener.locator('#amount').fill('1500');
   await listener.locator('#submit').click();
   await expect(listener.getByText('Thank you for listening')).toBeVisible();
-  await listener.locator('#return').click();
+  // This button closes its own tab, so the click may reject. The close event is the assertion.
+  const closed=listener.waitForEvent('close');await listener.locator('#return').click().catch(()=>{});await closed;
   await expect(page.locator('#human')).toHaveText('₹1,500');
   await expect(page.locator('#persist')).toBeDisabled();
   page.on('dialog', d => d.accept());

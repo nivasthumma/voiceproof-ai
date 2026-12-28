@@ -172,7 +172,7 @@ Open **Open benchmark workspace** on the home screen or visit `/benchmarks`. Use
 
 The server stores benchmark data, including WAVs, in the ignored `local/benchmark.sqlite` database. Run one local evaluator server per database. Restarting retains evidence and marks unfinished work interrupted. No queued work resumes automatically. Phase 1 reports remain in browser storage. Listener handoff is same-device. To reset the entire benchmark database, stop the server and move the `local` directory to a private backup.
 
-Identifiers are digit strings, including leading zeros. Decimal comparisons use strings and exact decimal shifts for supported metric units. Slash dates with interchangeable day and month remain ambiguous. English spoken digits and a limited set of written currency expressions are supported. Full-sentence name comparisons, regional variations and unsupported expressions may require manual review. A disagreement is a lead to investigate, and a reviewer annotation records a human judgment.
+Identifiers are digit strings, including leading zeros. Decimal comparisons use strings and exact decimal shifts for supported metric units. Slash dates with interchangeable day and month remain ambiguous unless the prompt declares DD/MM/YYYY. English spoken digits and a limited set of written currency expressions are supported. Names are located in a transcript by the words around them in the prompt. Names that cannot be located, transliterated names, regional variations and unsupported expressions may require manual review. A disagreement is a lead to investigate, and a reviewer annotation records a human judgment.
 
 ## Evaluation dashboard and public demo
 

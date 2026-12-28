@@ -19,7 +19,7 @@ function decimal(input,shift=0){
 }
 const ok=value=>({state:'ok',value});
 const unknown={state:'unsupported',value:null}, ambiguous={state:'ambiguous',value:null};
-export function normalize(input,type){
+export function normalize(input,type,{dayFirst=false}={}){
   const s=clean(input);
   if(!s)return {state:'missing',value:null};
   if(type==='name')return ok(s.replace(/[.!?।]+$/,'').trim().replace(/\s+/g,' '));
@@ -43,7 +43,7 @@ export function normalize(input,type){
     const [y,mo,d]=iso?[+m[1],+m[3],+m[4]]:[+m[4],+m[3],+m[1]];
     const date=new Date(Date.UTC(y,mo-1,d));
     if(y<1000 || date.getUTCFullYear()!==y || date.getUTCMonth()+1!==mo || date.getUTCDate()!==d)return unknown;
-    if(!iso && d<=12 && d!==mo)return ambiguous;
+    if(!iso && !dayFirst && d<=12 && d!==mo)return ambiguous;
     return ok(date.toISOString().slice(0,10));
   }
   if(type==='time'){
@@ -71,13 +71,36 @@ export function normalize(input,type){
   const value=decimal(n);
   return value===null?unknown:ok(value);
 }
+const words=s=>clean(s).match(/[\p{L}\p{M}\p{N}]+/gu)||[];
+// Locate the spoken name using the words around it in the prompt. Never search for the
+// expected name itself: that would score only the matches and hide misheard names.
+function spokenName(item,transcript,accepted){
+  const whole=normalize(transcript,'name');
+  if(whole.state!=='ok'||accepted.includes(whole.value))return whole;
+  const prompt=clean(item.text),target=clean(item.expected),at=prompt.lastIndexOf(target);
+  const heard=words(transcript),size=words(target).length;
+  let spoken=heard;
+  if(heard.length>size){
+    if(at<0)return unknown;
+    const before=words(prompt.slice(0,at)).at(-1),after=words(prompt.slice(at+target.length))[0];
+    const from=before===undefined?0:heard.lastIndexOf(before)+1;
+    if(before!==undefined&&!from)return unknown;
+    const to=after===undefined?heard.length:heard.indexOf(after,from);
+    if(to<0)return unknown;
+    spoken=heard.slice(from,to);
+  }
+  const value=spoken.join(' ');
+  // A transliterated name needs a reader of that script, not a string comparison.
+  if(!value||/^[\p{Script=Latin}\p{M}\p{N}\s\p{P}]+$/u.test(target)&&/[^\p{Script=Latin}\p{M}\p{N}\s]/u.test(value))return unknown;
+  return ok(accepted.find(v=>words(v).join(' ')===value)??value);
+}
 export function evaluate(item,transcript,listeners=[]){
   const expected=normalize(item.expected,item.valueType);
   const accepted=[item.expected,...item.acceptedVariants].map(v=>normalize(v,item.valueType)).filter(x=>x.state==='ok').map(x=>x.value);
-  const machine=normalize(transcript,item.valueType);
-  // A recognized name inside a longer sentence can differ from the target.
-  // Leave surrounding words intact for the reviewer and compare whole normalized strings.
-  const human=listeners.map(v=>normalize(v,item.valueType));
+  // The prompt can declare its date order, which resolves otherwise ambiguous slash dates.
+  const options={dayFirst:/\bDD\/MM\/YYYY\b/i.test(item.text)};
+  const machine=item.valueType==='name'?spokenName(item,transcript,accepted):normalize(transcript,item.valueType,options);
+  const human=listeners.map(v=>normalize(v,item.valueType,options));
   const match=x=>x.state==='ok' && expected.state==='ok'?accepted.includes(x.value):null;
   const matched=match(machine), votes=human.map(match);
   let status='Awaiting listener',next='Collect an independent listening response.';

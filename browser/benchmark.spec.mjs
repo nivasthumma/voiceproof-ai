@@ -24,7 +24,9 @@ test('preview, confirm, investigate, listen and annotate a mocked paid batch',as
     await expect(listener.locator('#listenerTitle')).toHaveText('What detail did you hear?');
     await listener.locator('audio').evaluate(a=>a.play());await expect(listener.locator('#amount')).toBeEnabled({timeout:15000});
     await listener.locator('#amount').fill('1500');await listener.locator('#submit').click();
-    await expect(listener.locator('#saved')).toBeVisible();await listener.locator('#return').click();
+    await expect(listener.locator('#saved')).toBeVisible();
+    // This button closes its own tab, so the click may reject. The close event is the assertion.
+    const closed=listener.waitForEvent('close');await listener.locator('#return').click().catch(()=>{});await closed;
     await expect(page.locator('#evidence')).toContainText('Listeners: 1500');
     await page.locator('#evidence select').selectOption('Pending investigation');await page.getByRole('button',{name:'Save annotation'}).click();
     await expect(page.locator('#evidence')).toContainText('Review history: Pending investigation');
