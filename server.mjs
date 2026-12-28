@@ -10,7 +10,7 @@ const files = new Map([
   ['/listen', ['listen.html', 'text/html']], ['/practice.wav', ['practice.wav', 'audio/wav']],
   ['/insights',['insights.html','text/html']],
   ['/benchmarks',['bench.html','text/html']],
-  ...['insights','metrics','bench', 'dataset', 'evaluate','app', 'cases', 'score', 'listener', 'archive'].map(name => ['/' + name + '.mjs', [name + '.mjs', 'text/javascript']])
+  ...['insights','metrics','bench', 'dataset', 'evaluate', 'spoken','app', 'cases', 'score', 'listener', 'archive'].map(name => ['/' + name + '.mjs', [name + '.mjs', 'text/javascript']])
 ]);
 const local = '127.0.0.1';
 const api = 'https://api.sarvam.ai/';
@@ -28,6 +28,14 @@ function failure(status) {
   if (status === 400 || status === 422) return 'Check that the model, voice and language are compatible.';
   return 'Check your connection and the service status.';
 }
+// Keep what the service said about a clip, without local model or speaker identifiers.
+function notices(warnings, config) {
+  return (Array.isArray(warnings) ? warnings : warnings ? [warnings] : []).slice(0,10).map(w => {
+    let text = typeof w === 'string' ? w : JSON.stringify(w);
+    for (const id of [config.key, config.model, config.speaker]) if (id) text = text.replaceAll(id, '[redacted]');
+    return text.slice(0,300);
+  });
+}
 export async function run(item, config, request = fetch, signal) {
   const headers = {'api-subscription-key':config.key};
   async function call(route, options) {
@@ -38,7 +46,7 @@ export async function run(item, config, request = fetch, signal) {
     return response.json();
   }
   const before=performance.now();
-  let audio, bytes;
+  let audio, bytes, apiWarnings;
   try {
     const result = await call('text-to-speech', {
       headers:{...headers, 'Content-Type':'application/json'},
@@ -46,6 +54,7 @@ export async function run(item, config, request = fetch, signal) {
         speaker:config.speaker, ...(config.pace?{pace:config.pace}:{}), output_audio_codec:'wav', speech_sample_rate:16000})
     });
     audio = result.audios?.[0];
+    apiWarnings = notices(result.warnings, config);
     bytes = Buffer.from(audio, 'base64');
     if (bytes.length <= 44 || bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE') {
       throw new Error('Invalid audio');
@@ -54,7 +63,7 @@ export async function run(item, config, request = fetch, signal) {
     return {error:'Speech generation failed. ' + failure(err.status)};
   }
   const middle=performance.now();
-  const output = {audio, profile:config.profile, transcript:null,ttsMs:Math.round(middle-before)};
+  const output = {audio, profile:config.profile, transcript:null,ttsMs:Math.round(middle-before),...(apiWarnings.length?{apiWarnings}:{})};
   try {
     const body = new FormData();
     body.set('file', new Blob([bytes], {type:'audio/wav'}), 'sample.wav');

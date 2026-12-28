@@ -70,7 +70,7 @@ function evidence(){
   const b=active(),t=b?.tasks.find(t=>t.id===taskId),box=$('evidence');box.replaceChildren();
   if(!t){box.textContent='Choose a run result to examine its evidence.';return;}
   for(const line of [label(t),t.item.text,'Expected: '+t.item.expected,'Raw transcript: '+(t.transcript||'Unavailable'),'Normalized: '+(t.evaluation?.machine.value??'Unscored'),
-    'Listeners: '+(t.responses.map(r=>r.value??'Unclear').join(', ')||'Awaiting listener'),'Reproduce: '+t.item.language+' · '+t.profile+' · '+t.item.id+' · dataset '+t.item.datasetVersion, t.evaluation?.next,t.error,t.warning,'Review history: '+(t.annotations.map(a=>a.value).join(' → ')||'Unreviewed')].filter(Boolean))box.append(el('p',line));
+    'Listeners: '+(t.responses.map(r=>r.value??'Unclear').join(', ')||'Awaiting listener'),'Reproduce: '+t.item.language+' · '+t.profile+' · '+t.item.id+' · dataset '+t.item.datasetVersion, t.evaluation?.next,t.error,t.warning,t.apiWarnings&&'Service warnings: '+t.apiWarnings.join(' | '),'Review history: '+(t.annotations.map(a=>a.value).join(' → ')||'Unreviewed')].filter(Boolean))box.append(el('p',line));
   if(t.hasAudio){
     const audio=document.createElement('audio');audio.controls=true;audio.src='/api/clip/'+t.id;box.append(audio,button('Start blind review',()=>listen(b,t)));
     const field=el('label','Investigation status'),s=document.createElement('select');for(const v of ['Unreviewed','Reproduced','Pending investigation','Human verified','Dismissed'])s.add(new Option(v,v));s.value=t.annotations.at(-1)?.value||'Unreviewed';field.append(s);

@@ -55,6 +55,15 @@ export function benchmark(config,perform,{path,env=process.env}={}){
     return count*cap;
   }
   const maxSize=configuredLimit(env.MAX_BATCH_SIZE,25,100),maxConcurrency=configuredLimit(env.MAX_CONCURRENCY,2,8);
+  // Evaluations derive from stored transcripts and answers, so scorer fixes apply to earlier runs on restart.
+  for(const b of batches.values()){
+    let changed=false;
+    for(const t of b.tasks)if(t.evaluation){
+      const next=evaluate(t.item,t.transcript,t.responses.map(r=>r.value));
+      if(JSON.stringify(next)!==JSON.stringify(t.evaluation)){t.evaluation=next;changed=true;}
+    }
+    if(changed)save(b);
+  }
   function estimate(tasks){
     return {generations:tasks.length,transcriptions:tasks.length,characters:tasks.reduce((n,t)=>n+t.item.text.length,0),pricing:'Pricing requires verification'};
   }
@@ -92,7 +101,7 @@ export function benchmark(config,perform,{path,env=process.env}={}){
         if(result.error){t.state='failed';t.error=result.error;return;}
         const bytes=Buffer.from(result.audio,'base64');
         db.prepare('INSERT INTO clips VALUES (?,?)').run(t.id,bytes);
-        t.ttsMs=result.ttsMs;t.sttMs=result.sttMs;t.hasAudio=true;t.transcript=result.transcript;t.warning=result.warning;t.state='completed';
+        t.ttsMs=result.ttsMs;t.sttMs=result.sttMs;t.hasAudio=true;t.transcript=result.transcript;t.warning=result.warning;if(result.apiWarnings)t.apiWarnings=result.apiWarnings;t.state='completed';
         t.evaluation=evaluate(t.item,t.transcript);
       }).catch(()=>{t.state='failed';t.error='Run failed. Check local storage and service availability.';}).finally(()=>{
         if(ctrl.signal.aborted)t.state='cancelled';

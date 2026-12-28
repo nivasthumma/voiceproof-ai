@@ -5,8 +5,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
+import {DatabaseSync} from 'node:sqlite';
 import {benchmark} from '../bench-server.mjs';
-import {makeServer,settings} from '../server.mjs';
+import {makeServer,run,settings} from '../server.mjs';
 import {library,validateCase,types,fields,importCases} from '../public/dataset.mjs';
 import {normalize,evaluate} from '../public/evaluate.mjs';
 
@@ -80,4 +81,30 @@ test('HTTP benchmark uses real application routes and mocked provider only',asyn
   const run=await (await post('start',{id:preview.id,confirm:true})).json();assert.equal(run.id,preview.id);
   for(let i=0;i<30;i++){const d=await (await fetch(origin+'/api/bench')).json();if(d.batches[0].state==='finished'){assert.equal(d.batches[0].tasks[0].evaluation.matched,true);assert.equal((await fetch(origin+'/api/clip/'+run.tasks[0].id)).status,200);return;}await new Promise(r=>setTimeout(r,5));}assert.fail('Queue did not finish');
 });
-
+test('amounts, decimals and percentages written as words are read conservatively',()=>{
+  for(const [text,type,value] of [
+    ['మీ బిల్లు ఒక వెయ్యి ఐదు వందలు రూపీస్, ఫ్రైడేలోపు పే చేయండి.','currency','1500'],['మీ బిల్లు ఒక వెయ్యి యాభై రూపీస్','currency','1050'],
+    ['ఇన్వాయిస్ ఒక లక్ష ఐదు వేలు రూపీస్.','currency','105000'],['వెయ్యి నూట ఇరవై ఐదు రూపాయలు','currency','1125'],
+    ['bill one thousand five hundred point seven five rupees.','currency','1500.75'],['one hundred and five rupees and fifty paise','currency','105.5'],
+    ['fifteen hundred rupees','currency','1500'],['आपका बिल एक हज़ार पाँच सौ रुपये है','currency','1500'],['एक लाख पांच हजार रुपये','currency','105000'],['पचहत्तर रुपये','currency','75'],
+    ['ten lakh five thousand fifty','currency','1005050'],['zero point zero five percent','percent','0.05'],['reading zero point zero zero five','decimal','0.005'],['twelve point seven five percent','percent','12.75']
+  ])assert.equal(normalize(text,type).value,value,text);
+  for(const text of ['साढ़े तीन हजार रुपये','डेढ़ हजार रुपये','रेंडुन्नर हजार रुपये','రెండున్నర వేలు','one five zero zero rupees','five thousand two lakh','minus five hundred rupees',
+    'five hundred dollars','two million rupees','pay कर दो','fifty paise','one hundred or two hundred rupees','twenty eleven rupees','five thousand fifteen hundred rupees'])assert.equal(normalize(text,'currency').value,null,text);
+});
+test('dates with a month name are read in either order',()=>{
+  for(const text of ['ఏప్రిల్ 3, 2027.','3 అప్రైల్','3rd of April 2027','April 3, 2027','3 अप्रैल 2027'])assert.equal(normalize(text,'date').value,text==='3 అప్రైల్'?null:'2027-04-03',text);
+  for(const text of ['April 2027','31 February 2027','3 April 4 May 2027','April 3, 27'])assert.equal(normalize(text,'date').value,null,text);
+});
+test('stored runs are rescored on restart and keep service warnings without voice identifiers',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'vp-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const opts={path:join(dir,'evidence.sqlite'),env:{}},named={...cfg,model:'secret-model',speaker:'secret-voice'};
+  const wav=Buffer.alloc(48);wav.write('RIFF');wav.write('WAVE',8);
+  const provider=async url=>Response.json(url.endsWith('text-to-speech')?{audios:[wav.toString('base64')],warnings:['secret-voice shortened a tag']}:{transcript:'ఒక వెయ్యి ఐదు వందలు రూపీస్'});
+  let w=benchmark(named,(item,c,signal)=>run(item,c,provider,signal),opts);const b=start(w);await wait(()=>b.state==='finished');
+  assert.deepEqual(b.tasks[0].apiWarnings,['[redacted] shortened a tag']);w.close();
+  const db=new DatabaseSync(opts.path),old=JSON.parse(db.prepare('SELECT data FROM batches').get().data);
+  old.tasks[0].evaluation={status:'Unsupported normalization',matched:null};db.prepare('UPDATE batches SET data=?').run(JSON.stringify(old));db.close();
+  w=benchmark(named,async()=>assert.fail('Rescoring must not call the service'),opts);
+  assert.equal(w.catalog().batches[0].tasks[0].evaluation.matched,true);w.close();
+});

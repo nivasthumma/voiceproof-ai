@@ -1,3 +1,4 @@
+import {spokenNumber,spokenDate} from './spoken.mjs';
 const zeroes=[0x966,0x9e6,0xa66,0xae6,0xb66,0xbe6,0xc66,0xce6,0xd66];
 const english='zero one two three four five six seven eight nine'.split(' ');
 const units={kilograms:['kg',3],kilogram:['kg',3],kg:['kg',3],grams:['kg',0],g:['kg',0],
@@ -38,9 +39,10 @@ export function normalize(input,type,{dayFirst=false}={}){
   const numbers=s.match(/\d+(?:[.,]\d+)*/g)||[];
   if(type==='date'){
     const m=s.match(/\b(\d{1,4})([-/])(\d{1,2})\2(\d{1,4})\b/);
-    if(!m||numbers.length!==3)return unknown;
-    const iso=m[1].length===4;
-    const [y,mo,d]=iso?[+m[1],+m[3],+m[4]]:[+m[4],+m[3],+m[1]];
+    const named=m?null:spokenDate(s);
+    if(!named&&(!m||numbers.length!==3))return unknown;
+    const iso=named||m[1].length===4;
+    const [y,mo,d]=named||(iso?[+m[1],+m[3],+m[4]]:[+m[4],+m[3],+m[1]]);
     const date=new Date(Date.UTC(y,mo-1,d));
     if(y<1000 || date.getUTCFullYear()!==y || date.getUTCMonth()+1!==mo || date.getUTCDate()!==d)return unknown;
     if(!iso && !dayFirst && d<=12 && d!==mo)return ambiguous;
@@ -53,10 +55,10 @@ export function normalize(input,type,{dayFirst=false}={}){
     return ok(String(h).padStart(2,'0')+':'+m[2]);
   }
   if(/[−+-]\s*(?:₹\s*)?\d|(?:^|[^\d])\.\d/.test(s))return unknown;
-  if(!numbers.length && type==='currency'){
-    const words=s.replace(/(?:rupees|inr)|[.!₹]/g,'').trim();
-    const known={'వెయ్యి ఐదు వందలు':'1500','పదిహేను వేలు':'15000','एक हजार पाँच सौ':'1500','पंद्रह हजार':'15000','one thousand five hundred':'1500','fifteen thousand':'15000','one thousand fifty':'1050'};
-    return Object.hasOwn(known,words)?ok(known[words]):unknown;
+  if(!numbers.length && ['currency','percent','decimal'].includes(type)){
+    if(/[$€£]/.test(s))return unknown;
+    const spoken=spokenNumber(s,type);
+    return !spoken?unknown:spoken.many?ambiguous:ok(spoken.value);
   }
   if(numbers.length!==1)return numbers.length?ambiguous:unknown;
   if(/\d[\d,.]*\s*(hundred|thousand|lakh|crore|million|हजार|लाख|వేల)/u.test(s))return unknown;

@@ -187,8 +187,9 @@ $('generate').onclick = async () => {
     const data = await response.json();
     if (!response.ok) return message(data.error || 'No result. Check the server.');
     const audio = Uint8Array.from(atob(data.audio), ch => ch.charCodeAt(0));
-    attach(new Blob([audio], {type:'audio/wav'}), {source:'sarvam', profile:data.profile, pace:$('voice').value==='baseline'?Number($('pace').value):null, transcript:data.transcript, ttsMs:data.ttsMs, sttMs:data.sttMs});
-    if (data.warning) message(data.warning);
+    attach(new Blob([audio], {type:'audio/wav'}), {source:'sarvam', profile:data.profile, pace:$('voice').value==='baseline'?Number($('pace').value):null, transcript:data.transcript, ttsMs:data.ttsMs, sttMs:data.sttMs, apiWarnings:data.apiWarnings});
+    const notes = [data.warning, data.apiWarnings && 'Service warnings: ' + data.apiWarnings.join(' | ')].filter(Boolean);
+    if (notes.length) message(notes.join(' '));
   } catch {
     message('Could not read the response. Check your server and connection before trying again.');
   } finally {
