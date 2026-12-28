@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {benchmark} from '../bench-server.mjs';
 import {settings} from '../server.mjs';
-import {detect,compare,guessLanguage,summarize} from '../public/message.mjs';
+import {detect,skipped,compare,guessLanguage,summarize} from '../public/message.mjs';
 import {evaluate} from '../public/evaluate.mjs';
 import {suggestFix} from '../public/fixes.mjs';
 import {findings} from '../public/findings-core.mjs';
@@ -20,13 +20,39 @@ test('each detail is compared separately and uncertain wording is never called w
   assert.equal(status('Your code is 00194. Pay ₹1500 at 11:45.'),'changed,ok,changed');assert.equal(status('Your code is 000194. Pay ₹15,000 at 11:45 PM'),'ok,changed,ok');
   assert.equal(status('Your code is triple zero one nine four. Pay ₹1500 at 11:45 PM'),'unread,ok,ok');assert.equal(status('Hello there'),'unread,unread,unread');assert.equal(status(null),'unread,unread,unread');
   const te=detect('మీ బిల్లు ₹1,05,000.');
-  assert.equal(compare(te,'మీ బిల్లు ఒక లక్ష ఐదువేలు రూపీస్')[0].status,'ok');assert.equal(compare(te,'మీ బిల్లు 1 లక్ష 5 వేలు')[0].status,'unread');assert.equal(compare(te,'మీ బిల్లు ఒక లక్ష యాభై వేలు రూపీస్')[0].heard,'150000');
+  assert.equal(compare(te,'మీ బిల్లు ఒక లక్ష ఐదువేలు రూపీస్')[0].status,'ok');assert.equal(compare(te,'మీ బిల్లు 1 లక్ష 5 వేలు')[0].status,'ok');assert.equal(compare(te,'మీ బిల్లు ఒక లక్ష యాభై వేలు రూపీస్')[0].heard,'150000');
   const twice=detect('Codes 000194 and 000194');assert.deepEqual(compare(twice,'codes 000194').map(d=>d.status),['ok','unread']);
 });
 test('safer wording changes only risky details and keeps every value',()=>{
   const text='आपकी ट्रेन 11:45 PM पर है। कोड 007401 है। ₹1,500 दें।',item={text,language:'hi-IN',details:detect(text)},fix=suggestFix(item);
   assert.equal(fix.text,'आपकी ट्रेन रात 11:45 पर है। कोड शून्य शून्य, सात चार, शून्य एक है। ₹1,500 दें।');assert.equal(evaluate(item,fix.text).matched,true);
   assert.equal(suggestFix({text:'Pay ₹1,500',language:'en-IN',details:detect('Pay ₹1,500')}),null);
+});
+test('everyday formats are detected, and skipped numbers are reported',()=>{
+  for(const [text,want] of [['Meet at 5 PM',[['time','17:00']]],['Meet at 10.30 am',[['time','10:30']]],['Come at 12 a.m. today',[['time','00:00']]],['शाम 5 बजे आइए',[['time','17:00']]],
+    ['Due 15 Jan',[['date','01-15']]],['Due Jan 15th',[['date','01-15']]],['15 జనవరి లోపు',[['date','01-15']]],['Due 3rd of April 2027',[['date','2027-04-03']]],
+    ['Loan of ₹1.5 lakh',[['currency','150000']]],['₹2 crore 50 lakh',[['currency','25000000']]],['5 thousand rupees',[['currency','5000']]],['Pay ₹99 and 50 paise',[['currency','99.5']]],
+    ['IFSC SBIN0001234',[['code','SBIN0001234']]],['Car TS09AB1234',[['code','TS09AB1234']]],['Pay ₹1,500.Thanks',[['currency','1500']]],['₹2k',[]],['31 Feb',[]],['15 days left',[]]])assert.deepEqual(found(text),want,text);
+  assert.deepEqual(skipped('Token 7, pay ₹1,500 within 2 days'),['7','2']);assert.deepEqual(skipped('Pay ₹2k'),['2k']);assert.deepEqual(skipped('Due 31/02/2027'),['31/02/2027']);assert.deepEqual(skipped('OTP 000194'),[]);
+});
+test('correct speech written another way is not a false alarm, and real changes are caught',()=>{
+  const status=(text,heard)=>compare(detect(text),heard).map(d=>d.status).join();
+  for(const [text,heard] of [['Pay ₹99.50','Pay 99 rupees and 50 paise'],['Pay ₹99.50','pay ninety nine rupees and fifty paise'],['Meet at 11:45 PM','meet at eleven forty five PM'],['Meet at 5 PM','meet at five p.m.'],['Meet at 5 PM','Meet at 5:00 PM'],
+    ['Loan ₹1,50,000','Loan 1.5 lakh rupees'],['Loan ₹1.5 lakh','Loan one lakh fifty thousand rupees'],['Due 15 Jan','Due January 15'],['Due 15 Jan','Due 15 January 2027'],['IFSC SBIN0001234','IFSC S B I N 0001234']])assert.equal(status(text,heard),'ok',text+' <- '+heard);
+  for(const [text,heard] of [['Meet at 5 PM','Meet at 5 AM'],['शाम 5 बजे आइए','5 बजे आइए'],['Pay ₹99.50','Pay 99 rupees'],['Loan ₹1.5 lakh','Loan 1.5 crore rupees'],['Due 15 Jan','Due 16 January'],['IFSC SBIN0001234','IFSC SBIN001234']])assert.equal(status(text,heard),'changed',text+' <- '+heard);
+  assert.equal(status('IFSC SBIN0001234','IFSC is something'),'unread');assert.equal(status('Loan ₹1.5 lakh','Loan 2 lakh 3 lakh'),'unread');
+  const item={language:'hi-IN',text:'ट्रेन 5 PM पर है',details:detect('ट्रेन 5 PM पर है')};assert.equal(suggestFix(item).text,'ट्रेन शाम 5 बजे पर है');assert.equal(evaluate(item,suggestFix(item).text).matched,true);
+});
+test('deleting batches removes a pasted message only after its last use',async()=>{
+  const w=benchmark(settings({ENABLE_LIVE_API:'true',SARVAM_API_KEY:'mock'}),async()=>({audio:'YXVkaW8=',transcript:'1234567890'}),{path:':memory:',env:{}}),send=()=>w.checkMessage({text:'Asha, account 1234567890',language:'en-IN',confirm:true});
+  const done=async b=>{for(let i=0;i<200&&b.state!=='finished';i++)await new Promise(r=>setTimeout(r,2));return b;},kept=()=>JSON.stringify(w.catalog()).includes('Asha');
+  try{const first=await done(send()),second=await done(send());w.purge({id:first.id,confirm:true});assert.equal(kept(),true);w.purge({id:second.id,confirm:true});assert.equal(kept(),false);assert.equal(w.catalog().cases.length,123);await done(send());assert.equal(kept(),true);}finally{w.close();}
+});
+test('transcripts that disagree ask for a listener instead of blaming the voice',()=>{
+  const item={details:detect('Account 1200000345, pay ₹1,500')},t=(a,b)=>({transcript:'account '+a+' pay ₹1500',second:{verbatim:'account '+b+' pay ₹1500'}}),level=(...x)=>summarize(item,x).map(d=>d.level).join();
+  assert.equal(level(t('1200000345','120000345')),'listener,clear');assert.equal(level(t('120000345','1200000345')),'listener,clear');
+  assert.equal(level(t('120000345','120000345')),'risky,clear');assert.equal(level(t('1200000345','1200000345')),'clear,clear');assert.equal(level({transcript:'account 120000345 pay ₹1500'}),'risky,clear');
+  assert.equal(summarize(item,[t('1200000345','120000345')])[0].disputed,1);
 });
 test('checking a message generates three takes, stores a finding and tests its fix',async()=>{
   const cfg=settings({ENABLE_LIVE_API:'true',SARVAM_API_KEY:'mock'}),said=[];

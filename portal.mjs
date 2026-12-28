@@ -12,16 +12,18 @@ function clientAddress(req,trustProxy){
 export function publicHandler(service,{trustProxy=false}={}){
   const limits=new Map();
   return async function portal(req,res){
+    // Apps often add tracking text to shared links.
+    const path=req.url.split('?')[0],reading=['GET','HEAD'].includes(req.method);
     const send=(code,data,type='application/json')=>{res.writeHead(code,{'Content-Type':type});res.end(type==='application/json'?JSON.stringify(data):data);};
     res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');
     res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Permissions-Policy','microphone=(), camera=()');
     res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     try{
-      const asset=assets.get(req.url);
-      if(req.method==='GET'&&asset)return send(200,readFileSync(new URL('./public/'+asset[0],import.meta.url)),asset[1]);
-      if(req.method==='GET'&&req.url==='/health')return send(200,{ok:true});
+      const asset=assets.get(path);
+      if(reading&&asset)return send(200,readFileSync(new URL('./public/'+asset[0],import.meta.url)),asset[1]);
+      if(reading&&path==='/health')return send(200,{ok:true});
       if(req.method!=='POST'||!['/shared/open','/shared/audio','/shared/answer','/shared/challenges','/shared/challenge-audio','/shared/challenge-answer'].includes(req.url))return send(404,{error:'Page unavailable.'});
-      if(req.headers['content-type']!=='application/json'||!req.headers.origin||new URL(req.headers.origin).host!==req.headers.host)return send(403,{error:'Open the review link directly.'});
+      if(req.headers['content-type']!=='application/json'||!URL.canParse(req.headers.origin||'')||new URL(req.headers.origin).host!==req.headers.host)return send(403,{error:'Open the review link directly.'});
       const now=Date.now(),ip=clientAddress(req,trustProxy);
       if(limits.size>1000)for(const [key,r] of limits)if(r.until<=now)limits.delete(key);
       let r=limits.get(ip);if(!r||r.until<=now){r={n:0,until:now+60000};limits.set(ip,r);}

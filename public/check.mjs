@@ -1,7 +1,7 @@
-import {detect,guessLanguage,summarize} from './message.mjs';
+import {detect,skipped,guessLanguage,summarize} from './message.mjs';
 import {suggestFix} from './fixes.mjs';
 const $=id=>document.getElementById(id),element=(tag,text='',cls='')=>Object.assign(document.createElement(tag),{textContent:text,className:cls});
-const names={date:'date',time:'time',currency:'amount',percent:'percentage',measure:'measurement',decimal:'number',digits:'number or code'};
+const names={date:'date',time:'time',currency:'amount',percent:'percentage',measure:'measurement',decimal:'number',digits:'number or code',code:'code'};
 const languages={'te-IN':'Telugu','hi-IN':'Hindi','ta-IN':'Tamil','kn-IN':'Kannada','ml-IN':'Malayalam','en-IN':'English'};
 const levels={risky:'Risky',listener:'Needs a listener',clear:'No problem found'};
 let live=false,busy=false,picked=false;
@@ -10,8 +10,9 @@ async function api(action='',body){
   const out=await r.json();if(!r.ok)throw Error(out.error);return out;
 }
 function preview(){
-  const text=$('text').value,details=detect(text);if(!picked)$('language').value=guessLanguage(text);
-  $('found').replaceChildren(...(details.length?[element('p','We will check:'),...details.map(d=>element('span',d.raw+' · '+names[d.type],'chip'))]:text.trim()?[element('p','No amount, number, date or time found yet. Names and one or two digit numbers are not checked.')]:[]));
+  const text=$('text').value,details=detect(text),missed=skipped(text);if(!picked)$('language').value=guessLanguage(text);
+  $('found').replaceChildren(...(details.length?[element('p','We will check:'),...details.map(d=>element('span',d.raw+' · '+names[d.type],'chip'))]:text.trim()?[element('p','No amount, number, date or time found yet. Names and one or two digit numbers are not checked.')]:[]),
+    ...(missed.length?[element('p','Not checked: '+missed.join(', ')+'. Listen for these yourself.','fine')]:[]));
   $('run').disabled=busy||!live||!details.length;
 }
 async function finished(id){
@@ -32,7 +33,7 @@ function show(title,{item,good,note}){
   box.append(element('p',title,'eyebrow'),element('h2',{risky:'Risky: a detail came back different',listener:'A person should listen to this',clear:'No problem found in '+good.length+(good.length===1?' take':' takes')}[worst]),element('p',item.text));
   for(const r of rows){
     const line=element('div','','detail '+r.level);line.append(element('strong',r.raw),element('span',levels[r.level]),
-      element('p',r.level==='risky'?'Came back as '+r.heard.join(' or ')+' in '+r.changed+' of '+r.takes+' takes.':r.level==='listener'?'Could not be read reliably in '+r.unread+' of '+r.takes+' takes.':'Correct in '+r.ok+' of '+r.takes+' takes.'));box.append(line);
+      element('p',r.level==='risky'?'Came back as '+r.heard.join(' or ')+' in '+r.changed+' of '+r.takes+' takes.':r.level==='listener'?[r.disputed&&'The two transcripts disagree in '+r.disputed+' of '+r.takes+' takes.',r.unread&&'Could not be read reliably in '+r.unread+' of '+r.takes+' takes.'].filter(Boolean).join(' '):'Correct in '+r.ok+' of '+r.takes+' takes.'));box.append(line);
   }
   if(note)box.append(element('p','Note: '+note));
   const clips=element('details');clips.append(element('summary','Listen to the takes'));

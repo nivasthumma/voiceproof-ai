@@ -7,9 +7,9 @@ const spell=(value,language)=>{
   const names=digits[language].split(' ');return value.match(/.{1,2}/g).map(pair=>[...pair].map(d=>names[d]).join(' ')).join(', ');
 };
 function clock(raw,language){
-  const m=raw.match(/^(\d{1,2}):(\d{2})\s*([AP])\.?M\b\.?$/i);if(!m||!parts[language]||+m[1]<1||+m[1]>12)return null;
+  const m=raw.match(/^(\d{1,2})(?:[:.](\d{2}))?\s*([AP])\.?M\b\.?$/i);if(!m||!parts[language]||+m[1]<1||+m[1]>12)return null;
   const hour=+m[1]%12+(m[3].toUpperCase()==='P'?12:0),[night,morning,noon,evening]=parts[language];
-  return (hour<4||hour>19?night:hour<12?morning:hour<16?noon:evening)+' '+m[1]+':'+m[2];
+  return (hour<4||hour>19?night:hour<12?morning:hour<16?noon:evening)+' '+m[1]+(m[2]?':'+m[2]:language==='hi-IN'?' बजे':' గంటలకు');
 }
 const why={digits:'Spell out the digits in pairs, with a comma after each pair',time:'Name the part of the day instead of AM or PM'};
 export function suggestFix(item){

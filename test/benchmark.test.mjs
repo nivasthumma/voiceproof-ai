@@ -149,7 +149,7 @@ test('suggested fixes keep the value and are tested with fresh takes under the f
   const rows=findings(w.catalog().batches.flatMap(b=>b.tasks));assert.equal(rows.length,1);
   assert.equal(normalize('code zero seven, house two','digits').value,null);assert.equal(normalize('12, 45','digits').value,null);
   const probe=text=>({...structuredClone(b.tasks[0]),id:text,item:{...b.tasks[0].item,id:'te-b03-old-fix',text},second:{matched:true,value:'0000001942',verbatim:''}});
-  const [tried]=findings([b.tasks[0],probe('older wording')]);assert.deepEqual(tried.fix.others,[{text:'older wording',takes:1,correct:1,wrong:0}]);assert.equal(tried.fix.takes,0);
+  const [tried]=findings([b.tasks[0],probe('older wording')]);assert.deepEqual(tried.fix.others,[{text:'older wording',takes:1,correct:0,wrong:0}]);assert.equal(tried.fix.takes,0);
   assert.deepEqual([rows[0].fix.takes,rows[0].fix.correct,rows[0].takes],[6,6,1]);const twin={...by('te-b03'),id:'te-twin',text:by('te-b03').text.replace('00000 01942','0000001942')};w.import({format:'json',text:JSON.stringify([twin])});
   const shared=w.testFix({caseId:'te-twin',confirm:true});assert.equal(shared.tasks[0].item.id,'te-b03-fix');await wait(()=>shared.state==='finished');
   assert.match(report(rows),/6 of 6 fresh takes came back correct/);w.close();

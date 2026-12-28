@@ -10,7 +10,7 @@ function clean(input){
     return base===undefined?c:String(n-base);
   }).trim();
 }
-function decimal(input,shift=0){
+export function decimal(input,shift=0){
   if(!/^(?:\d+|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d?(?:,\d{2})+,\d{3})(?:\.\d+)?$/.test(input))return null;
   const [whole,frac='']=input.replaceAll(',','').split('.');
   const digits=whole+frac+'0'.repeat(shift);

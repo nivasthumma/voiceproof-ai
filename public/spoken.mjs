@@ -27,8 +27,9 @@ const units={currency:set('rupee rupees rs inr रुपये रुपए र�
 const paise=set('paise paisa पैसे पैसा పైసలు పైసా పైసల'), joins=set('and और');
 // These change the value of the number beside them, so guessing would be wrong.
 const unsafe=set('minus negative million billion half quarter dollar dollars euro euros pound pounds डेढ़ ढाई साढ़े सवा पौने आधा');
+export const monthWords=[];
 ['jan|january|जनवरी|జనవరి','feb|february|फ़रवरी|ఫిబ్రవరి','mar|march|मार्च|మార్చి|మార్చ్','apr|april|अप्रैल|ఏప్రిల్','may|मई|మే','jun|june|जून|జూన్','jul|july|जुलाई|జులై|జూలై','aug|august|अगस्त|ఆగస్టు|ఆగస్ట్',
- 'sep|sept|september|सितंबर|सितम्बर|సెప్టెంబర్|సెప్టెంబరు','oct|october|अक्टूबर|अक्तूबर|అక్టోబర్|అక్టోబరు','nov|november|नवंबर|नवम्बर|నవంబర్|నవంబరు','dec|december|दिसंबर|दिसम्बर|డిసెంబర్|డిసెంబరు'].forEach((row,i)=>row.split('|').forEach(w=>months.set(key(w),i+1)));
+ 'sep|sept|september|सितंबर|सितम्बर|సెప్టెంబర్|సెప్టెంబరు','oct|october|अक्टूबर|अक्तूबर|అక్టోబర్|అక్టోబరు','nov|november|नवंबर|नवम्बर|నవంబర్|నవంబరు','dec|december|दिसंबर|दिसम्बर|డిసెంబర్|డిసెంబరు'].forEach((row,i)=>row.split('|').forEach(w=>{months.set(key(w),i+1);monthWords.push(w.normalize('NFC'),key(w));}));
 
 function whole(tokens){
   let total=0,hundreds=0,small=null,open=false,used=false,last=Infinity;
@@ -108,7 +109,14 @@ export function spokenValues(text){
     if(run&&(run.end===i||run.end===i-1&&joins.has(words[i-1])&&scaled(run.tokens.at(-1)))){run.tokens.push(token);run.end=i+1;}
     else runs.push({start:i,end:i+1,tokens:[token]});
   });
-  for(const r of runs){
+  const between=(a,b)=>words.slice(a,b).every(w=>units.currency.has(w)||joins.has(w))&&words.slice(a,b).some(w=>units.currency.has(w));
+  for(let i=0;i<runs.length;i++){
+    const r=runs[i],coins=runs[i+1];
+    if(coins&&paise.has(words[coins.end])&&between(r.end,coins.start)){
+      const n=whole(r.tokens),p=whole(coins.tokens);i++;
+      if(n===null||p===null||p>99)unsure=true;else values.push({type:'currency',value:p?n+'.'+String(p).padStart(2,'0').replace(/0$/,''):String(n)});
+      continue;
+    }
     const money=units.currency.has(words[r.end])||units.currency.has(words[r.start-1]),percent=units.percent.has(words[r.end]);
     if(r.tokens.length===1&&!money&&!percent)continue;
     if(r.tokens.length>2&&r.tokens.every(t=>t.n<=9)){values.push({type:'digits',value:r.tokens.map(t=>t.n).join(''),digits:r.tokens.map(t=>t.n).join('')});continue;}
@@ -141,6 +149,17 @@ export function spokenTime(text){
   const hour=dayHour(said,text);
   if(words[at]==='बजकर'){minute=lexicon.get(words[at+1])?.n;if(words[at+2]!=='मिनट')return null;}
   return hour!==null&&hour>=0&&hour<=23&&minute>=0&&minute<=59?String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0'):null;
+}
+export const monthOf=word=>months.get(key(word.toLowerCase()))??null;
+// English clock wording that ends in AM or PM, for example "eleven forty five PM".
+const halves=[set('am एएम ఏఎం'),set('pm पीएम పీఎం')];
+export function spokenClock(text){
+  const words=(text.replace(/\b([ap])\.?\s?m\b\.?/gi,'$1m').match(/[\p{L}\p{M}\u200c\u200d]+/gu)||[]).map(w=>key(w.toLowerCase())),at=words.findIndex(w=>halves.some(h=>h.has(w)));
+  if(at<1||words.filter(w=>halves.some(h=>h.has(w))).length!==1)return null;
+  let from=at;while(from>0&&lexicon.get(words[from-1])?.n!==undefined)from--;
+  const tokens=words.slice(from,at).map(w=>lexicon.get(w)),hour=tokens[0]?.n,minute=tokens.length>1?whole(tokens.slice(1)):0;
+  if(!(hour>=1&&hour<=12)||minute===null||minute>59||tokens.length>1&&minute<10)return null;
+  return String(hour%12+(halves[1].has(words[at])?12:0)).padStart(2,'0')+':'+String(minute).padStart(2,'0');
 }
 // Day, month name and four-digit year in either usual order.
 export function spokenDate(text){

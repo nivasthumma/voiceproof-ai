@@ -30,8 +30,8 @@ function second(takes){
     // Takes where exact comparison found a change but the language model judged the value unchanged.
     overlooked:wrong.filter(t=>t.second.prism>=.5).length};
 }
-// The word-for-word check decides when it exists, because standard transcripts can miscount repeated digits.
-const final=t=>t.second?t.second.matched??null:t.evaluation.matched;
+// Both transcripts must agree. A take stays unscored when one says right and the other wrong.
+const final=t=>{const a=t.evaluation.matched,b=t.second?.matched??null;return a===null?b:b===null||a===b?a:null;};
 const score=takes=>({takes:takes.length,correct:takes.filter(t=>final(t)===true).length,wrong:takes.filter(t=>final(t)===false).length});
 export const fixText=f=>!f.takes?'Not tested yet.':f.correct+' of '+f.takes+' fresh takes came back correct.'+(f.takes-f.correct-f.wrong?' '+(f.takes-f.correct-f.wrong)+' could not be scored.':'');
 export const secondText=s=>'Word-for-word check: '+(s.scored?s.missed+' of '+s.scored+' differ':'needs a reader')+' ('+s.heard.map(h=>(h.value??'not scored')+' ×'+h.count).join(', ')+').'+

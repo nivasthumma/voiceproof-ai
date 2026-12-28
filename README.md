@@ -12,21 +12,23 @@ Six zeros went in. Five came back.
 
 | Prompt, Telugu | Early-access voice | Bulbul v3 |
 | --- | --- | --- |
-| Five or six zeros in a row | **0 of 6 correct** | 5 of 6 correct |
+| Five or six zeros in a row | **0 of 9 correct**: 6 wrong, 3 unclear | 5 of 6 correct |
 | One or two zeros in a row | 5 of 5 correct | 5 of 5 correct |
 
 We then tried to fix it with the early-access voice:
 
 | Wording | Correct |
 | --- | --- |
-| Every digit spelled out as a word | 1 of 6 |
-| **Digits in pairs, with a comma after each pair** | **3 of 3** |
-| Hindi time written as `11:45 PM` | 0 of 4, the PM was lost |
-| **Hindi time written as `रात 11:45`** | **3 of 3** |
+| Every digit spelled out as a word | 0 of 6: 5 wrong, 1 unclear |
+| **Digits in pairs, with a comma after each pair** | **6 of 6** |
+| Hindi time written as `11:45 PM` | 0 of 7, the PM was lost |
+| **Hindi time written as `रात 11:45`** | **6 of 6** |
 
-Sarvam Prism judged the value unchanged in every early-access clip that was missing a zero in the first table. That is why VoiceProof compares each digit exactly.
+Every clip was transcribed twice by Saaras, once normally and once word for word. A clip is correct or wrong only when both transcripts say so, and unclear when they disagree.
 
-These counts come from Saaras in word-for-word mode on fresh clips generated on December 28, 2026. The samples are small, use one voice per model, and still need human listeners. The pairs result covers one number.
+Sarvam Prism judged the value unchanged in all 9 early-access clips in the first row. That is why VoiceProof compares each digit exactly.
+
+The clips were generated on December 28, 2026. The samples are small, use one voice per model, and still need human listeners. The pairs result covers two numbers.
 
 ## How it works
 
@@ -34,7 +36,7 @@ These counts come from Saaras in word-for-word mode on fresh clips generated on 
 2. **Prove it.** Listen to the takes, or send a blind listening session to other people. Two listeners must agree before a finding blames the voice or the transcription.
 3. **Fix it.** Copy the safer wording and test it with fresh takes.
 
-If a transcript uses wording the checker cannot read safely, the detail is marked **Needs a listener**. It is never guessed.
+If the two transcripts disagree, or use wording the checker cannot read safely, the detail is marked **Needs a listener**. It is never guessed.
 
 ## Try it
 

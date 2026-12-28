@@ -40,7 +40,9 @@ test('public portal exposes only practice, sanitized reports and invited audio',
   t.after(()=>{server.close();server.closeAllConnections();w.close();});
   const base='http://127.0.0.1:'+server.address().port;
   for(const path of ['/api/bench','/insights','/.env','/api/run','/api/clip/'+b.tasks[0].id])assert.equal((await fetch(base+path)).status,404);
-  assert.equal((await fetch(base+'/demo')).status,200);
+  for(const path of ['/demo','/?fbclid=abc','/shared/view?utm_source=x','/health?x=1'])assert.equal((await fetch(base+path)).status,200,path);
+  assert.equal((await fetch(base+'/',{method:'HEAD'})).status,200);assert.equal((await fetch(base+'/api/bench?x=/demo')).status,404);
+  assert.equal((await fetch(base+'/shared/open',{method:'POST',headers:{origin:'null','Content-Type':'application/json'},body:'{}'})).status,403);
   const {token}=w.invite({kind:'listen',ids:[b.tasks[0].id]});
   const post=(action,fields={},origin=base)=>fetch(base+'/shared/'+action,{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({token,...fields})});
   assert.equal((await post('audio',{index:0},'https://invalid.example')).status,403);

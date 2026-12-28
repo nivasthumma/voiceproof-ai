@@ -13,7 +13,7 @@ const configuredLimit=(value,fallback,cap)=>bounded(Number(value),cap)?Number(va
 export function benchmark(config,perform,{path,env=process.env,relisten}={}){
   if(!path){mkdirSync(new URL('./local/',import.meta.url),{recursive:true});path=new URL('./local/benchmark.sqlite',import.meta.url);}
   const db=new DatabaseSync(path);
-  db.exec(`PRAGMA journal_mode=WAL;
+  db.exec(`PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON;
     CREATE TABLE IF NOT EXISTS batches(id TEXT PRIMARY KEY,data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS clips(id TEXT PRIMARY KEY,data BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS imports(id TEXT PRIMARY KEY,data TEXT NOT NULL);`);
@@ -156,6 +156,9 @@ export function benchmark(config,perform,{path,env=process.env,relisten}={}){
       const b=get(id);
       if(confirm!==true||workers.has(id))fail('Confirm deletion after the batch has stopped.');
       const ids=new Set(b.tasks.map(t=>t.id));
+      // A pasted message can hold personal details, so its text goes once no other batch uses it.
+      const used=new Set([...batches.values()].filter(x=>x.id!==id).flatMap(x=>x.tasks.map(t=>t.item.id)));
+      const forget=new Set(b.tasks.filter(t=>t.item.category==='message'&&!used.has(t.item.id)).map(t=>t.item.id));
       const kept={...b,state:'deleted',tasks:[],originalCount:b.originalCount??b.tasks.length};
       db.exec('BEGIN IMMEDIATE');
       try{
@@ -164,9 +167,13 @@ export function benchmark(config,perform,{path,env=process.env,relisten}={}){
           const invitation=JSON.parse(row.data);
           if(invitation.kind==='report'||invitation.ids.some(id=>ids.has(id)))db.prepare('DELETE FROM invitations WHERE key=?').run(row.key);
         }
+        for(const caseId of forget)db.prepare('DELETE FROM imports WHERE id=?').run(caseId);
         invitations.withdraw(ids);
-        save(kept);db.exec('COMMIT');batches.set(id,kept);
+        save(kept);db.exec('COMMIT');batches.set(id,kept);previews.clear();
+        for(let i=cases.length-1;i>=0;i--)if(forget.has(cases[i].id))cases.splice(i,1);
       }catch(e){db.exec('ROLLBACK');throw e;}
+      // Deleted rows can otherwise remain readable in the write-ahead log.
+      try{db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}catch{}
       return {deleted:true};
     },
     reconcile({balance,reserve}){

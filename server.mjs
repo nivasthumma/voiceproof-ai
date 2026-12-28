@@ -122,7 +122,7 @@ export function makeServer(config, request = fetch, benchOptions) {
     }
     try {
       if (req.headers.host !== host) return send(403, {error:'Use the local address printed in your terminal.'});
-      if (req.url.startsWith('/shared/')||req.url==='/demo')return await portal(req,res);
+      if (req.url.startsWith('/shared/')||req.url.split('?')[0]==='/demo')return await portal(req,res);
       if (req.method === 'GET') {
         if (req.url === '/health') return send(200, {ok:true});
         if (req.url === '/api/status') return send(200, {configured:Boolean(config.key && config.live), profile:config.profile});
@@ -132,7 +132,7 @@ export function makeServer(config, request = fetch, benchOptions) {
           if (!audio) return send(404,{error:'Recording unavailable.'});
           res.writeHead(200,{'Content-Type':'audio/wav'}); return res.end(audio);
         }
-        const asset = files.get(req.url);
+        const asset = files.get(req.url.split('?')[0]);
         if (!asset) return send(404, {error:'Missing file.'});
         const content = readFileSync(new URL('./public/' + asset[0], import.meta.url));
         res.writeHead(200, {'Content-Type':asset[1] + '; charset=utf-8'});

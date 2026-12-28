@@ -28,7 +28,7 @@ Use the report selector to download aggregate CSV or JSON or print a scoped repo
 
 Use Settings to record a verified credit balance and demo reserve. Configure a verified `CREDITS_PER_RUN_CAP` before launching a reconciled batch. Estimates reserve a ceiling for each planned generation and transcription. Failed or cancelled runs may already have incurred costs. Reconcile against actual billing. Speech Lab requests, including upload transcriptions, each reserve one full ceiling from the same daily limit and reserve.
 
-For deletion, select a batch in Reports and choose **Delete selected batch evidence**. This removes recordings, responses, annotations and related invitations, revokes shared summary snapshots, and retains reservation totals. Private downloads and backups have their own retention lifecycle.
+For deletion, select a batch in Reports and choose **Delete selected batch evidence**. This removes recordings, responses, annotations and related invitations, revokes shared summary snapshots, deletes a pasted message once no other batch uses it, and retains reservation totals. Safer-wording tests are separate batches that repeat the message, so delete those too. Private downloads and backups have their own retention lifecycle.
 
 ## Submission rehearsal
 
