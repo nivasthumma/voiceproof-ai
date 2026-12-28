@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>VoiceProof AI · Listening lab</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/listener.mjs"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>VoiceProof <b>AI</b></div>
+  
+</div></header>
+<main class="wrap" id="blind">
+  <section class="listener" id="listen">
+    <p class="eyebrow">Listener view</p>
+    <h1 tabindex="-1" id="listenerTitle">What amount did you hear?</h1>
+    <p>Play the recording, then enter the amount in rupees. You can listen again.</p>
+    <audio id="blindAudio" controls controlslist="nodownload" preload="metadata"></audio>
+    <form id="answer">
+      <label>Amount in whole rupees<input type="text" id="amount" inputmode="numeric" autocomplete="off" placeholder="₹" maxlength="20" disabled required></label>
+      <p id="invalid" role="alert" hidden></p>
+      <button type="submit" id="submit" class="primary" disabled>Save answer</button>
+      <button id="unclear" type="button" disabled>I couldn’t tell</button>
+    </form>
+    <button id="cancel" class="link">Cancel review</button>
+  </section>
+  <section class="listener" id="saved" hidden>
+    <h2>Thank you for listening</h2>
+    <p>Please return the device to the person running the test.</p>
+    <button class="primary" id="return">Finish review</button>
+  </section>
+</main>
+</body></html>

@@ -5,7 +5,7 @@ import {cases} from '../public/cases.mjs';
 import {wholeAmount, transcriptAmount, assess} from '../public/score.mjs';
 import {makeServer, run, settings} from '../server.mjs';
 
-const config = settings({SARVAM_API_KEY:'test-secret', SARVAM_TTS_MODEL:'test-model', SARVAM_SPEAKER:'test-speaker'});
+const config = settings({ENABLE_LIVE_API:'true', SARVAM_API_KEY:'test-secret', SARVAM_TTS_MODEL:'test-model', SARVAM_SPEAKER:'test-speaker'});
 // A 100 ms silent WAV fixture. No network requests outside loopback.
 const wav = Buffer.alloc(3244);
 wav.write('RIFF'); wav.writeUInt32LE(wav.length-8,4); wav.write('WAVEfmt ',8);
@@ -114,4 +114,13 @@ test('No key means no paid requests',async t => {
   const base = await local(t,settings({}),async () => {hits++;});
   assert.equal((await post(base,'te-01')).status,503);
   assert.equal(hits,0);
+});
+
+test('configured key requires explicit live opt-in',async t => {
+  const base = await local(t,settings({SARVAM_API_KEY:'mock'}),() => assert.fail('Paid request attempted'));
+  assert.equal((await post(base,'te-01')).status,503);
+});
+test('six languages and regional whole-rupee digits',() => {
+  assert.equal(new Set(cases.map(c => c.language)).size,6);
+  for (const amount of ['೧,೫೦೦','൧,൫൦൦','௧,௫௦௦']) assert.equal(wholeAmount(amount),1500);
 });

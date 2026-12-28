@@ -1,5 +1,6 @@
 :root{--ink:#13283b;--muted:#536879;--line:#d7e1df;--mint:#9decc5;--green:#0a674f;--paper:#f5f8f5;color:var(--ink);background:var(--paper);font:16px/1.45 "Segoe UI",Arial,sans-serif}
 *{box-sizing:border-box}
+.benchmark section{margin:18px 0}.benchmark section>p,.benchmark details{margin:12px 0}.benchmark .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:16px 0}.benchmark .scroll{max-height:22rem;overflow:auto}.benchmark .scroll p{padding:8px;border-bottom:1px solid var(--line)}.benchmark button{width:auto;margin-right:8px}.benchmark progress{display:block;width:100%;margin:12px 0}.benchLink{display:block;text-align:center;margin:18px 0}.benchmark nav{font-size:14px}.benchmark section{scroll-margin:12px}
 [hidden]{display:none!important}
 body,h1,h2,dd,dl,p{margin:0}
 .wrap{max-width:1110px;margin:auto;padding:0 28px}
@@ -78,3 +79,9 @@ footer{padding:18px 0 28px;text-align:center;font-size:13px}
  .row{grid-template-columns:1fr;gap:8px;margin:16px 0}
  .lamp{max-width:130px;text-align:right;line-height:1.25}select,input{font-size:16px}
 }
+
+.welcome{max-width:620px;margin:7vh auto;padding:clamp(22px,5vw,52px)}
+.welcome h1{margin:14px 0}.welcome p{color:var(--muted)}.welcome small{display:block;text-align:center;margin-top:6px}
+#history{margin:18px 0}#records article{border-top:1px solid var(--line);padding:12px 0}#records button{width:auto;margin-right:8px}
+#progress{color:var(--green);font-weight:650;margin-top:16px}#homeLink{width:auto}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}

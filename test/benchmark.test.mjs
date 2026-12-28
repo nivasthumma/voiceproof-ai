@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {benchmark} from '../bench-server.mjs';
+import {makeServer,settings} from '../server.mjs';
+import {library,validateCase,types,fields,importCases} from '../public/dataset.mjs';
+import {normalize,evaluate} from '../public/evaluate.mjs';
+
+const cfg=settings({ENABLE_LIVE_API:'true',SARVAM_API_KEY:'mock'});
+const pick={ids:['te-01','te-02'],profiles:['configured'],repetitions:1,concurrency:1};
+const start=(w,opts=pick)=>w.start({id:w.preview(opts).id,confirm:true});
+const wait=async fn=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,5));}assert.fail('Timed out waiting for queue');};
+test('versioned dataset and transactional import validation',()=>{
+  assert.ok(library.length>=100);assert.equal(new Set(library.map(c=>c.id)).size,library.length);
+  assert.equal(new Set(library.map(c=>c.category)).size,Object.keys(types).length);
+  for(const c of library){validateCase(c);assert.equal(normalize(c.expected,c.valueType).state,'ok',c.id);}
+  const c={...library[0],id:'import-test',text:'Example "bill", ₹1,500.'};
+  const cell=v=>'"'+String(v).replaceAll('"','""')+'"';
+  const csv=fields.join(',')+'\n'+fields.map(k=>cell(k==='acceptedVariants'?'[]':c[k])).join(',');
+  assert.deepEqual(importCases(csv,'csv'),[c]);assert.throws(()=>importCases(JSON.stringify([c,c]),'json'),/Duplicate/);
+});
+test('numeric and categorical normalization preserves meaningful differences',()=>{
+  for(const [x,type,value] of [['₹१,०५,०५०.७५','currency','105050.75'],['double zero seven four zero one','digits','007401'],['11:45 PM','time','23:45'],['12:00 AM','time','00:00'],['27/12/2026','date','2026-12-27'],['0.05%','percent','0.05'],['1.25 litres','measure','1250 ml'],['2.5 kg','measure','2500 g']])assert.equal(normalize(x,type).value,value);
+  for(const [x,type] of [['03/04/2027','date'],['31/02/2027','date'],['-0.5%','percent'],['3 yards','measure'],['1,5','currency']])assert.equal(normalize(x,type).value,null);
+  const c=library[0];assert.equal(evaluate(c,'15000',['1500']).status,'Transcript discrepancy');assert.equal(evaluate(c,'1500',['1500','15000']).status,'Multiple listeners disagree');assert.equal(evaluate(c,null).status,'Transcription unavailable');
+});
+test('queue enforces limits, preview, idempotency, pause, cancellation and credit ceiling',async()=>{
+  const pending=[];const w=benchmark(cfg,(_i,_c,signal)=>new Promise(resolve=>{pending.push(resolve);signal.addEventListener('abort',()=>resolve({error:'Cancelled'}));}),{path:':memory:',env:{DAILY_CREDIT_LIMIT:'2',CREDITS_PER_RUN_CAP:'1'}});
+  assert.throws(()=>w.preview({...pick,repetitions:100}));
+  assert.throws(()=>w.start({id:randomUUID(),confirm:true}),/expired/);
+  const b=start(w);assert.equal(w.start({id:b.id,confirm:true}),b);
+  await wait(()=>pending.length===1);w.control({id:b.id,action:'pause'});pending[0]({error:'mock failure'});
+  await wait(()=>b.tasks[0].state==='failed');assert.equal(b.tasks[1].state,'queued');
+  w.control({id:b.id,action:'resume'});await wait(()=>pending.length===2);w.control({id:b.id,action:'cancel'});
+  await wait(()=>b.tasks[1].state==='cancelled');await new Promise(r=>setTimeout(r,1));
+  assert.equal(w.preview({retry:b.id,concurrency:1}).generations,1);assert.throws(()=>start(w),/credit/);w.close();
+});
+test('SQLite preserves audio, annotations and independent answers across reopen',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'vp-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const opts={path:join(dir,'evidence.sqlite'),env:{}};
+  const mock=async()=>({audio:Buffer.from('mock audio fixture').toString('base64'),transcript:'15000'});
+  let w=benchmark(cfg,mock,opts);const b=start(w);await wait(()=>b.state==='finished');
+  const task=b.tasks[0],answer={id:b.id,taskId:task.id,action:'response',token:randomUUID(),value:'1500'};
+  w.evidence(answer);assert.throws(()=>w.evidence(answer),/duplicate/);
+  w.evidence({...answer,action:'annotate',value:'Pending investigation'});w.close();
+  w=benchmark(cfg,mock,opts);const saved=w.catalog().batches[0].tasks[0];
+  assert.equal(saved.evaluation.status,'Transcript discrepancy');assert.equal(saved.annotations.length,1);assert.equal(Buffer.from(w.clip(task.id)).toString(),'mock audio fixture');w.close();
+});
+test('HTTP benchmark uses real application routes and mocked provider only',async t=>{
+  const wav=Buffer.alloc(48);wav.write('RIFF');wav.write('WAVE',8);
+  const server=makeServer(cfg,async url=>Response.json(url.endsWith('text-to-speech')?{audios:[wav.toString('base64')]}:{transcript:'1500'}),{path:':memory:',env:{}});
+  server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>{server.close();server.closeAllConnections();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  const post=(path,body)=>fetch(origin+'/api/bench/'+path,{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const preview=await (await post('preview',pick)).json();assert.equal(preview.generations,2);
+  const run=await (await post('start',{id:preview.id,confirm:true})).json();assert.equal(run.id,preview.id);
+  for(let i=0;i<30;i++){const d=await (await fetch(origin+'/api/bench')).json();if(d.batches[0].state==='finished'){assert.equal(d.batches[0].tasks[0].evaluation.matched,true);assert.equal((await fetch(origin+'/api/clip/'+run.tasks[0].id)).status,200);return;}await new Promise(r=>setTimeout(r,5));}assert.fail('Queue did not finish');
+});
+

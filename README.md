@@ -28,15 +28,16 @@ In a real test, replay the clip for a second listener. A transcript alone can’
 
 ## Quick start
 
-With [Node.js 22+](https://nodejs.org/en/download) and [Git](https://git-scm.com/downloads), run these commands in PowerShell or a terminal. No packages or API key are needed for the example.
+With [Node.js 22.13+](https://nodejs.org/en/download) and [Git](https://git-scm.com/downloads), run these commands in PowerShell or a terminal. No packages or API key are needed for the example.
 
 ```sh
 git clone https://github.com/nivasthumma/voiceproof-ai.git
 cd voiceproof-ai
-node server.mjs
+npm install
+npm start
 ```
 
-Open **[127.0.0.1:3000](http://127.0.0.1:3000/)**. Choose an **Audio source** to get started.
+Open **[127.0.0.1:3000](http://127.0.0.1:3000/)**. Choose **Try a listening test** for a prerecorded English exercise, **Create a speech test** for the lab, or **Explore benchmark results** for saved reports. With the example environment file the default address is http://127.0.0.1:3001.
 
 | Source | What you can do | Where the data goes |
 | --- | --- | --- |
@@ -54,7 +55,7 @@ Get an [Indus API key](https://indus.sarvam.ai/key-management) and check your cr
 | Windows PowerShell | `Copy-Item .env.example .env` |
 | macOS or Linux | `cp .env.example .env` |
 
-1. Open `.env` and paste the key after `SARVAM_API_KEY=`. Keep the key private.
+1. Open `.env` and paste the key after `SARVAM_API_KEY=`. Set `ENABLE_LIVE_API=true` to enable the Generate speech button.
 2. Start with the public voice in the template, or set a matching `SARVAM_TTS_MODEL` and `SARVAM_SPEAKER` pair.
 3. Save, stop the server with Ctrl+C, run `node server.mjs` again and refresh the page.
 4. Choose **Sarvam API → Telugu + English → TE-01 → Generate speech**. Each run makes one [speech generation](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/rest-api) request and, if successful, one [transcription](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api) request.
@@ -79,7 +80,7 @@ If transcription fails, you can still review the recording.
 | `TE-01` | Latin | Mee bill ₹1,500. Friday lopu pay cheyandi. |
 | `TE-02` | Telugu + Latin | మీ బిల్లు ₹1,500. Friday లోపు pay చేయండి. |
 
-Then hold the wording steady and change the amount. Compare **₹1,050**, **₹1,500** and **₹15,000** across Telugu + English, Hindi + English and English. [Explore all 10 prompts →](public/cases.mjs)
+Then hold the wording steady and change the amount. Compare **₹1,050**, **₹1,500** and **₹15,000** across Telugu + English, Hindi + English and English. [Explore all 13 prompts →](public/cases.mjs)
 
 ## Reading a report
 
@@ -131,8 +132,44 @@ Run the [offline tests](test/voiceproof.test.mjs) with `node --test`. They use s
 
 </details>
 
-**Privacy** · Reviews happen on one device. The app keeps answers in the browser tab and does not verify listener identities. Keep the server local, use synthetic reminders and keep credentials, recordings and reports out of Git.
+**Privacy** · Reviews happen on one device. Unsaved answers live in the browser tab. Saved reports and optional usability observations remain in browser storage for this origin and does not verify listener identities. Keep the server local, use synthetic reminders and keep credentials, recordings and reports out of Git.
 
 ---
 
 <p align="center">Built by <a href="https://github.com/nivasthumma">@nivasthumma</a> for the <a href="https://www.sarvam.ai/year-end-hackathon">Sarvam Year-End Hackathon</a></p>
+
+
+## December 27 checkpoint
+
+The standalone listener tab receives a recording over a random same-device channel. It loads no case library, expected answer, transcript or earlier responses. Keep the evaluator tab open. The included English practice recording uses offline Windows speech synthesis and is excluded from saved benchmarks. Tamil, Kannada and Malayalam bill prompts are also available. Regional text needs native-speaker validation.
+
+Use **Save report on this device** after collecting answers. Saving again updates that run. Open **Explore benchmark results** to download or delete individual reports. Each report contains its run ID, source, case, dataset version, raw transcript, normalized amount, listener answers and assessment. Audio is session-only. Browser history is specific to the browser profile and port. Clearing site data removes saved reports and observations. A new independent listener must use a new review tab. Same-device handoff relies on the evaluator controlling the lab tab.
+
+### Development commands
+
+```powershell
+npm install
+npm run dev
+npm test
+npx playwright install chromium
+npm run test:browser
+npm run build
+npm start
+```
+
+The build copies the deployable local server and allowlisted assets to `dist/`. Run `node dist/server.mjs` to use that copy, supplying environment variables or a private `dist/.env`. `GET /health` checks server availability. Hosted administration and public listener links are pending. See [TASKS.md](TASKS.md) for the phased backlog.
+
+## Benchmark workspace
+
+Open **Open benchmark workspace** on the home screen or visit `/benchmarks`. Use Node 22.13 or newer with built-in SQLite. The version 2.0 library contains 123 synthetic cases covering six languages and twelve categories. Most matched challenges use a regional-language introduction and an English field label. Their wording and pronunciations await native review.
+
+1. Filter the library. The planner takes the first matching cases in the displayed sort order. The default pilot selects five cases, one voice and one independent generation per case.
+2. Estimate the batch. Pricing requires verification. The estimate shows TTS characters and the maximum number of provider requests. Confirming a preview starts a paid batch only when live requests are enabled.
+3. Inspect the progress, pause new work, resume, or cancel. Cancellation signals in-flight requests and stops queued work. A provider may already have billed a request. Retrying failures or repeating a case requires another preview. Repetitions generate fresh audio. Preview IDs expire after ten minutes and repeated starts of the same ID return the original batch.
+4. Select a task to play the recording, collect independent responses, or annotate an investigation. Search the failure explorer by language, script, prompt, raw transcript or tag. Download a batch as JSON for its prompts, responses, source settings (neutral profile labels), generation IDs, fingerprints and elapsed times.
+
+`MAX_BATCH_SIZE` defaults to 25 and `MAX_CONCURRENCY` to 2. Optional `DAILY_CREDIT_LIMIT` and `CREDITS_PER_RUN_CAP` reserve a conservative amount per submitted batch until the UTC day ends. Enter a verified ceiling for one TTS/STT pair before enabling a daily limit. This reservation applies to the local benchmark queue only. Sarvam's billing console remains the source for actual charges.
+
+The server stores benchmark data, including WAVs, in the ignored `local/benchmark.sqlite` database. Run one local evaluator server per database. Restarting retains evidence and marks unfinished work interrupted. No queued work resumes automatically. Phase 1 reports remain in browser storage. Listener handoff is same-device. To reset the entire benchmark database, stop the server and move the `local` directory to a private backup.
+
+Identifiers are digit strings, including leading zeros. Decimal comparisons use strings and exact decimal shifts for supported metric units. Slash dates with interchangeable day and month remain ambiguous. English spoken digits and a limited set of written currency expressions are supported. Full-sentence name comparisons, regional variations and unsupported expressions may require manual review. A disagreement is a lead to investigate, and a reviewer annotation records a human judgment.

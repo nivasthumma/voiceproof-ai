@@ -1,3 +1,4 @@
+import {storeReport,listReports,removeReport} from './archive.mjs';
 import {cases} from './cases.mjs';
 import {wholeAmount, transcriptAmount, assess} from './score.mjs';
 
@@ -19,7 +20,8 @@ function optionsFor(language) {
   });
 }
 function clearAudio() {
-  for (const id of ['audio','blindAudio']) {
+  closeReview(); recording = null;
+  for (const id of ['audio']) {
     $(id).pause();
     $(id).removeAttribute('src');
     $(id).load();
@@ -31,6 +33,8 @@ function clearAudio() {
 }
 function render() {
   const c = current();
+  put('progress', session?.reviews.length ? '4 of 4 · Compare results' : url ? '3 of 4 · Listen and answer' : '1–2 of 4 · Choose a test, then generate or load audio');
+  $('persist').disabled = !session || !['sarvam','local-file'].includes(session.source);
   const source = $('mode').value;
   const example = source === 'example';
   const reviews = session?.reviews || [];
@@ -91,6 +95,7 @@ function attach(blob, data) {
   clearAudio();
   session = {...data, id:crypto.randomUUID(), created:new Date().toISOString(), reviews:[]};
   unsaved = true;
+  recording = blob;
   url = URL.createObjectURL(blob);
   $('audio').src = url;
   $('audio').onerror = () => {
@@ -136,71 +141,86 @@ $('generate').onclick = async () => {
 $('load').onclick = () => {
   const file = $('file').files[0];
   if (!file || !file.size || file.size > 10 * 1024 * 1024) return message('Choose a recording under 10 MB.');
+  if (file.type && !file.type.startsWith('audio/')) return message('Choose an audio recording.');
   if (!replaceOK()) return;
   message();
   attach(file, {source:'local-file', profile:'User-provided recording', transcript:$('manual').value.trim() || null});
   $('file').value = $('manual').value = '';
 };
-$('start').onclick = () => {
-  if (!url) return;
-  $('audio').pause();
-  show('lab', false);
-  show('blind', true);
-  show('listen', true);
-  show('saved', false);
-  show('invalid', false);
-  $('amount').value = '';
-  $('blindAudio').src = url;
-  for (const id of ['amount','submit','unclear']) $(id).disabled = true;
-  $('listenerTitle').focus();
-  window.scrollTo(0, 0);
-};
-$('blindAudio').onended = () => {
-  for (const id of ['amount','submit','unclear']) $(id).disabled = false;
-  $('amount').focus();
-};
-function saveResponse(value) {
-  $('blindAudio').pause();
-  session.reviews.push(value);
-  unsaved = true;
-  show('listen', false);
-  show('saved', true);
-  $('return').focus();
+let channel, recording, reviewWindow;
+function closeReview() {
+  channel?.close(); channel = null;
+  reviewWindow?.close(); reviewWindow = null;
 }
-$('answer').onsubmit = event => {
-  event.preventDefault();
-  if ($('submit').disabled || $('listen').hidden) return;
-  const value = wholeAmount($('amount').value);
-  if (value === null) {
-    show('invalid', true);
-    put('invalid', 'Use whole rupees in digits or choose “I couldn’t tell”.');
-  } else saveResponse(value);
-};
-$('unclear').onclick = () => saveResponse(null);
-$('return').onclick = $('cancel').onclick = () => {
-  $('blindAudio').pause();
-  $('blindAudio').removeAttribute('src');
-  $('blindAudio').load();
-  show('blind', false);
-  show('lab', true);
-  render();
-  $('start').focus();
-};
-$('export').onclick = () => {
-  if (!session) return;
-  const sample = session.source === 'illustration';
+function startReview() {
+  if (!recording) return;
+  closeReview();
+  $('audio').pause();
+  const token = crypto.randomUUID();
+  channel = new BroadcastChannel('vp-' + token);
+  const run = session;
+  let answered = false;
+  channel.onmessage = ({data}) => {
+    if (run !== session) return;
+    if (data.type === 'ready') channel.postMessage({type:'clip',clip:recording});
+    if (data.type === 'finish') { closeReview(); render(); $('start').focus(); }
+    if (data.type !== 'answer' || answered) return;
+    if (!(data.value === null || Number.isSafeInteger(data.value) && data.value >= 0 && data.value <= 999999999)) return;
+    answered = true;
+    session.reviews.push(data.value);
+    unsaved = true;
+    render();
+    channel.postMessage({type:'saved'});
+  };
+  reviewWindow = window.open('/listen#' + token, '_blank');
+  if (!reviewWindow) { closeReview(); message('Allow this local app to open the listener tab, then try again.'); }
+  else reviewWindow.opener = null;
+}
+$('start').onclick = startReview;
+function makeReport() {
   const extracted = transcriptAmount(session.transcript);
   const item = current();
-  const report = {project:'VoiceProof AI', illustrativeOnly:sample, ...session, testCase:item,
-    currency:'INR', transcriptAmount:extracted, assessment:assess(item.expected, extracted, session.reviews),
+  return {project:'VoiceProof AI', illustrativeOnly:['illustration','practice'].includes(session.source), ...session,
+    testCase:item, currency:'INR', transcriptAmount:extracted, assessment:assess(item.expected, extracted, session.reviews),
     interpretation:'Null answer means unclear. Null transcript amount requires manual review. Disagreement alone does not identify a cause.'};
+}
+function download(report) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([JSON.stringify(report,null,2)], {type:'application/json'}));
-  link.download = 'voiceproof-' + (sample ? 'EXAMPLE' : session.id) + '.json';
+  link.download = 'voiceproof-' + (report.illustrativeOnly ? 'EXAMPLE' : report.id) + '.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 2000);
-  unsaved = false;
+}
+$('export').onclick = () => { if (session) { download(makeReport()); unsaved = false; } };
+function history() {
+  const box = $('records');
+  try {
+    const reports = listReports(localStorage);
+    box.replaceChildren();
+    if (!reports.length) box.textContent = 'No results yet.';
+    for (const report of reports) {
+      const row = document.createElement('article');
+      const title = document.createElement('p');
+      title.textContent = [report.testCase.label, report.testCase.id.toUpperCase(), report.assessment.title,
+        report.source === 'sarvam' ? 'Live API' : 'Local recording', report.reviews.length + ' responses',
+        new Date(report.created).toLocaleString()].join(' · ');
+      const get = document.createElement('button'), del = document.createElement('button');
+      get.textContent = 'Download JSON'; get.onclick = () => download(report);
+      del.textContent = 'Delete'; del.onclick = () => {
+        if (confirm('Delete this saved report from this browser?')) { removeReport(localStorage,report.id); history(); }
+      };
+      row.append(title,get,del); box.append(row);
+    }
+  } catch { box.textContent = 'Saved reports could not be read in this browser.'; }
+}
+$('persist').onclick = () => {
+  try { storeReport(localStorage,makeReport()); unsaved = false; history(); message('Report saved on this device.'); }
+  catch { message('Could not save locally. Download the JSON report to keep it.'); }
 };
+function openLab() { show('home',false); show('lab',true); }
+$('create').onclick = () => { openLab(); $('mode').focus(); };
+$('explore').onclick = () => { openLab(); history(); $('history').scrollIntoView(); };
+$('homeLink').onclick = () => { show('lab',false); show('home',true); $('practice').focus(); };
 window.addEventListener('beforeunload', event => {
   if (unsaved) { event.preventDefault(); event.returnValue = true; }
 });
@@ -226,5 +246,32 @@ async function init() {
   for (const id of ['mode','language','case']) $(id).onchange = () => change(id);
   $('live').onclick = () => { $('mode').value = 'live'; change('mode'); };
   change('mode');
+  history();
+  $('practice').onclick = async () => {
+    if (!replaceOK()) return;
+    try {
+      const response = await fetch('/practice.wav');
+      if (!response.ok) throw Error();
+      const blob = await response.blob();
+      $('mode').value = 'file'; $('language').value = 'en-IN'; optionsFor('en-IN');
+      reset(); previous = {mode:'file', language:'en-IN', case:'en-01'};
+      attach(blob,{source:'practice',profile:'Offline English practice',transcript:null});
+      put('notice','Practice recording generated offline. This exercise is excluded from benchmark results.');
+      startReview(); openLab();
+    } catch { openLab(); message('Could not load the practice recording. Try your own audio file.'); }
+  };
 }
+const notesKey = 'vp.usability.v1';
+$('observe').onsubmit = event => {
+  event.preventDefault();
+  try {
+    const notes = JSON.parse(localStorage.getItem(notesKey) || '[]');
+    notes.push({date:new Date().toISOString(), ...Object.fromEntries(new FormData(event.target))});
+    localStorage.setItem(notesKey,JSON.stringify(notes)); event.target.reset(); put('observationStatus','Observation saved.');
+  } catch { put('observationStatus','Could not save the observation on this device.'); }
+};
+$('exportNotes').onclick = () => {
+  try { download({id:'usability',observations:JSON.parse(localStorage.getItem(notesKey) || '[]')}); }
+  catch { put('observationStatus','Could not read the observation log.'); }
+};
 init();

@@ -1,11 +1,14 @@
 import {createServer} from 'node:http';
 import {existsSync, readFileSync} from 'node:fs';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {benchmark} from './bench-server.mjs';
 import {cases} from './public/cases.mjs';
 
 const files = new Map([
   ['/', ['index.html', 'text/html']], ['/style.css', ['style.css', 'text/css']],
-  ...['app', 'cases', 'score'].map(name => ['/' + name + '.mjs', [name + '.mjs', 'text/javascript']])
+  ['/listen', ['listen.html', 'text/html']], ['/practice.wav', ['practice.wav', 'audio/wav']],
+  ['/benchmarks',['bench.html','text/html']],
+  ...['bench', 'dataset', 'evaluate','app', 'cases', 'score', 'listener', 'archive'].map(name => ['/' + name + '.mjs', [name + '.mjs', 'text/javascript']])
 ]);
 const local = '127.0.0.1';
 const api = 'https://api.sarvam.ai/';
@@ -13,7 +16,7 @@ const defaults = {model:'bulbul:v3', speaker:'shubh'};
 export function settings(env) {
   const model = env.SARVAM_TTS_MODEL?.trim() || defaults.model;
   const speaker = env.SARVAM_SPEAKER?.trim() || defaults.speaker;
-  return {model, speaker, key:env.SARVAM_API_KEY?.trim() || '',
+  return {model, speaker, live:env.ENABLE_LIVE_API === 'true', stt:env.SARVAM_STT_MODEL?.trim() || 'saaras:v4', key:env.SARVAM_API_KEY?.trim() || '',
     profile: (model === defaults.model && speaker === defaults.speaker) ? 'Public baseline' : 'Custom settings'};
 }
 function failure(status) {
@@ -23,10 +26,10 @@ function failure(status) {
   if (status === 400 || status === 422) return 'Check that the model, voice and language are compatible.';
   return 'Check your connection and the service status.';
 }
-export async function run(item, config, request = fetch) {
+export async function run(item, config, request = fetch, signal) {
   const headers = {'api-subscription-key':config.key};
   async function call(route, options) {
-    const response = await request(api + route, {method:'POST', signal:AbortSignal.timeout(45000),
+    const response = await request(api + route, {method:'POST', signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(90000)]) : AbortSignal.timeout(90000),
       redirect:'error', ...options});
     // Errors from the service can contain local model or speaker identifiers.
     if (!response.ok) throw Object.assign(new Error('Service unavailable'), {status:response.status});
@@ -51,7 +54,7 @@ export async function run(item, config, request = fetch) {
   try {
     const body = new FormData();
     body.set('file', new Blob([bytes], {type:'audio/wav'}), 'sample.wav');
-    body.set('model', 'saaras:v4');
+    body.set('model', config.stt);
     body.set('mode', 'transcribe');
     body.set('language_code', item.language);
     const data = await call('speech-to-text', {headers, body});
@@ -62,13 +65,15 @@ export async function run(item, config, request = fetch) {
   }
   return output;
 }
-export function makeServer(config, request = fetch) {
+export function makeServer(config, request = fetch, benchOptions) {
+  let workspace;
+  const bench=()=>workspace ??= benchmark(config,(item,cfg,signal)=>run(item,cfg,request,signal),benchOptions);
   let running = false;
   return createServer(async (req, res) => {
     const host = local + ':' + req.socket.localPort;
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cache-Control','no-store');
-    res.setHeader('Content-Security-Policy',"default-src 'self'; media-src blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     function send(code, data) {
       res.writeHead(code, {'Content-Type':'application/json; charset=utf-8'});
       res.end(JSON.stringify(data));
@@ -76,18 +81,41 @@ export function makeServer(config, request = fetch) {
     try {
       if (req.headers.host !== host) return send(403, {error:'Use the local address printed in your terminal.'});
       if (req.method === 'GET') {
-        if (req.url === '/api/status') return send(200, {configured:Boolean(config.key), profile:config.profile});
+        if (req.url === '/health') return send(200, {ok:true});
+        if (req.url === '/api/status') return send(200, {configured:Boolean(config.key && config.live), profile:config.profile});
+        if (req.url === '/api/bench') return send(200,bench().catalog());
+        if (req.url.startsWith('/api/clip/')) {
+          const audio=bench().clip(req.url.slice(10));
+          if (!audio) return send(404,{error:'Recording unavailable.'});
+          res.writeHead(200,{'Content-Type':'audio/wav'}); return res.end(audio);
+        }
         const asset = files.get(req.url);
         if (!asset) return send(404, {error:'Missing file.'});
         const content = readFileSync(new URL('./public/' + asset[0], import.meta.url));
         res.writeHead(200, {'Content-Type':asset[1] + '; charset=utf-8'});
         return res.end(content);
       }
+      if (req.method==='POST' && req.url.startsWith('/api/bench/')) {
+        if (req.headers.origin!=='http://'+host || req.headers['content-type']!=='application/json') return send(403,{error:'Use the local app.'});
+        const action=req.url.slice(11);
+        if (!['import','preview','start','control','evidence'].includes(action)) return send(404,{error:'Unknown action.'});
+        const parts=[]; let length=0;
+        for await (const part of req) {
+          length+=part.length;
+          if(length>(action==='import'?1048576:16384))return send(413,{error:'Request too large.'});
+          parts.push(part);
+        }
+        let body;
+        try { body=JSON.parse(Buffer.concat(parts)); } catch { return send(400,{error:'Invalid JSON.'}); }
+        if(!body || typeof body!=='object'||Array.isArray(body))return send(400,{error:'Expected an object.'});
+        try { return send(200,bench()[action](body)); }
+        catch(e){return send(e.status||500,{error:e.status?e.message:'Benchmark storage unavailable.'});}
+      }
       if (req.method !== 'POST' || req.url !== '/api/run') return send(404, {error:'Missing route.'});
       if (req.headers.origin !== 'http://' + host || req.headers['content-type'] !== 'application/json') {
         return send(403, {error:'Use the local app.'});
       }
-      if (!config.key) return send(503, {error:'Set your key in .env and restart the server.'});
+      if (!config.live || !config.key) return send(503, {error:'Enable live requests and configure your key in .env, then restart the server.'});
       let raw = '';
       for await (const part of req) {
         raw += part;
@@ -120,7 +148,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   });
   server.listen(Number(process.env.PORT || 3000), local, () => {
     console.log('VoiceProof AI   http://' + local + ':' + server.address().port);
-    console.log(config.key ? config.profile + ' selected. API calls start only when you click Generate speech.' :
+    console.log(config.key && config.live ? config.profile + ' selected. API calls start only when you click Generate speech.' :
       'Example mode. For live tests add your key to .env, restart and refresh.');
     console.log('Press Ctrl+C to stop.');
   });

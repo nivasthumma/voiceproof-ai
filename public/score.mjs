@@ -1,5 +1,9 @@
 function digits(s) {
-  return s.replace(/[०-९౦-౯]/gu, d => String(d.charCodeAt(0) - (d >= '౦' ? 0x0c66 : 0x0966)));
+  const starts = [0x0966, 0x0be6, 0x0c66, 0x0ce6, 0x0d66];
+  return s.replace(/[०-९௦-௯౦-౯೦-೯൦-൯]/gu, digit => {
+    const code = digit.codePointAt(0);
+    return String(code - starts.find(start => code >= start && code < start + 10));
+  });
 }
 export function wholeAmount(input) {
   const value = digits(input.trim()).replace(/^₹\s*/, '');
