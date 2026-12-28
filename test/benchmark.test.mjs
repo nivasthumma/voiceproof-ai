@@ -138,7 +138,7 @@ test('word-for-word check stores exact results, respects limits and stops on fai
 });
 test('suggested fixes keep the value and are tested with fresh takes under the finding',async()=>{
   const by=id=>library.find(c=>c.id===id);
-  assert.equal(suggestFix(by('te-b03')).text,'ఈ వివరాన్ని చదవండి — Fictional phone: సున్నా సున్నా సున్నా సున్నా సున్నా సున్నా ఒకటి తొమ్మిది నాలుగు రెండు.');
+  assert.equal(suggestFix(by('te-b03')).text,'ఈ వివరాన్ని చదవండి — Fictional phone: సున్నా సున్నా, సున్నా సున్నా, సున్నా సున్నా, ఒకటి తొమ్మిది, నాలుగు రెండు.');
   assert.equal(suggestFix(by('hi-b07')).text,'यह जानकारी पढ़ें — Departure: रात 11:45.');assert.equal(suggestFix(by('te-01')),null);
   for(const c of library){const fix=suggestFix(c);if(fix)assert.equal(evaluate(c,fix.text).matched,true,c.id);}
   const spoken=[],w=benchmark(cfg,async item=>{spoken.push(item.text);return {audio:'YXVkaW8=',transcript:item.text.includes('సున్నా')?'0000001942':'000001942'};},{path:':memory:',env:{}});
@@ -147,5 +147,10 @@ test('suggested fixes keep the value and are tested with fresh takes under the f
   for(let i=0;i<2;i++){const f=w.testFix({caseId:'te-b03',confirm:true});await wait(()=>f.state==='finished');}
   assert.equal(spoken.length,7);
   const rows=findings(w.catalog().batches.flatMap(b=>b.tasks));assert.equal(rows.length,1);
-  assert.deepEqual([rows[0].fix.takes,rows[0].fix.correct,rows[0].takes],[6,6,1]);assert.match(report(rows),/6 of 6 fresh takes came back correct/);w.close();
+  assert.equal(normalize('code zero seven, house two','digits').value,null);assert.equal(normalize('12, 45','digits').value,null);
+  const probe=text=>({...structuredClone(b.tasks[0]),id:text,item:{...b.tasks[0].item,id:'te-b03-old-fix',text},second:{matched:true,value:'0000001942',verbatim:''}});
+  const [tried]=findings([b.tasks[0],probe('older wording')]);assert.deepEqual(tried.fix.others,[{text:'older wording',takes:1,correct:1,wrong:0}]);assert.equal(tried.fix.takes,0);
+  assert.deepEqual([rows[0].fix.takes,rows[0].fix.correct,rows[0].takes],[6,6,1]);const twin={...by('te-b03'),id:'te-twin',text:by('te-b03').text.replace('00000 01942','0000001942')};w.import({format:'json',text:JSON.stringify([twin])});
+  const shared=w.testFix({caseId:'te-twin',confirm:true});assert.equal(shared.tasks[0].item.id,'te-b03-fix');await wait(()=>shared.state==='finished');
+  assert.match(report(rows),/6 of 6 fresh takes came back correct/);w.close();
 });

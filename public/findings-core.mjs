@@ -1,4 +1,4 @@
-import {suggestFix,fixId} from './fixes.mjs';
+import {suggestFix} from './fixes.mjs';
 // Turns repeated takes and blind answers into findings. Pure functions shared by the page and tests.
 const tally=values=>{const m=new Map();for(const v of values)m.set(v,(m.get(v)||0)+1);return [...m].map(([value,count])=>({value,count})).sort((a,b)=>b.count-a.count);};
 export const missed=t=>t.evaluation.matched===false;
@@ -30,6 +30,9 @@ function second(takes){
     // Takes where exact comparison found a change but the language model judged the value unchanged.
     overlooked:wrong.filter(t=>t.second.prism>=.5).length};
 }
+// The word-for-word check decides when it exists, because standard transcripts can miscount repeated digits.
+const final=t=>t.second?t.second.matched??null:t.evaluation.matched;
+const score=takes=>({takes:takes.length,correct:takes.filter(t=>final(t)===true).length,wrong:takes.filter(t=>final(t)===false).length});
 export const fixText=f=>!f.takes?'Not tested yet.':f.correct+' of '+f.takes+' fresh takes came back correct.'+(f.takes-f.correct-f.wrong?' '+(f.takes-f.correct-f.wrong)+' could not be scored.':'');
 export const secondText=s=>'Word-for-word check: '+(s.scored?s.missed+' of '+s.scored+' differ':'needs a reader')+' ('+s.heard.map(h=>(h.value??'not scored')+' ×'+h.count).join(', ')+').'+
   (s.overlooked?' Sarvam Prism judged the value unchanged in '+s.overlooked+' of those '+s.missed+'.':'');
@@ -40,12 +43,11 @@ export function findings(tasks){
     if(t.state!=='completed'||!t.evaluation)continue;
     const key=t.item.id+'\n'+t.item.text;if(!cases.has(key))cases.set(key,[]);cases.get(key).push(t);
   }
-  const ids=new Map([...cases.values()].map(all=>[all[0].item.id,all]));
   const rows=[];
   for(const all of cases.values()){
     if(!all.some(t=>missed(t)||t.evaluation.votes.includes(false)))continue;
     // Takes that test a fix are reported with the finding they belong to.
-    if(all[0].item.id.endsWith('-fix')&&ids.has(all[0].item.id.slice(0,-4)))continue;
+    if(all[0].item.id.endsWith('-fix'))continue;
     const item=all[0].item,voices=['configured','baseline'].map(profile=>{
       const takes=all.filter(t=>t.profile===profile);if(!takes.length)return null;
       return {label:profile==='configured'?'Voice A':'Voice B',takes:takes.length,missed:takes.filter(missed).length,verdict:verdict(takes),
@@ -56,7 +58,8 @@ export function findings(tasks){
     }).filter(Boolean);
     const wrong=tally(all.filter(missed).map(t=>t.evaluation.machine.value))[0];
     const fix=suggestFix(item);
-    if(fix){const tried=(ids.get(fixId(item.id))||[]).filter(t=>t.item.text===fix.text&&t.profile==='configured');Object.assign(fix,{takes:tried.length,correct:tried.filter(t=>t.evaluation.matched).length,wrong:tried.filter(missed).length});}
+    if(fix){const tried=[...cases.values()].flat().filter(t=>t.item.language===item.language&&t.item.text===fix.text&&t.profile==='configured');const others=[...cases.values()].filter(a=>a[0].item.id.endsWith('-fix')&&a[0].item.language===item.language&&a[0].item.valueType===item.valueType&&a[0].item.expected===item.expected&&a[0].item.text!==fix.text);
+      Object.assign(fix,score(tried),{others:others.map(a=>({text:a[0].item.text,...score(a.filter(t=>t.profile==='configured'))}))});}
     rows.push({item,voices,fix,misses:all.filter(missed).length,takes:all.length,
       title:(names[item.category]||item.category[0].toUpperCase()+item.category.slice(1))+': '+(wrong?difference(all[0].evaluation.expected.value,wrong.value,item.valueType):'listeners heard something else')});
   }
@@ -69,5 +72,5 @@ export function report(rows){
       ...r.voices.flatMap(v=>['- '+v.label+': '+v.missed+' of '+v.takes+' transcripts differ. '+v.verdict.label+'.','  - Transcripts: '+v.heard.map(h=>(h.value??'not scored')+' ×'+h.count).join(', '),
         ...(v.second?['  - '+secondText(v.second)]:[]),
         '  - Listeners: '+(v.answers.map(a=>line(a.value??'couldn’t tell')+' ×'+a.count).join(', ')||'none yet'),...v.warnings.map(w=>'  - Service warning on '+w.count+' of '+v.takes+' takes: '+line(w.text)),
-        '  - Evidence: '+v.clips.map(c=>c.id.slice(0,8)).join(', ')]),...(r.fix?['- Suggested fix: '+r.fix.why+'. '+line(r.fix.text),'  - '+fixText(r.fix)]:[])])].join('\n').replace(/\.\.$/gm,'.')+'\n';
+        '  - Evidence: '+v.clips.map(c=>c.id.slice(0,8)).join(', ')]),...(r.fix?['- Suggested fix: '+r.fix.why+'. '+line(r.fix.text),'  - '+fixText(r.fix),...r.fix.others.map(o=>'  - Other wording tried: '+line(o.text)+' '+fixText(o))]:[])])].join('\n').replace(/\.\.$/gm,'.')+'\n';
 }

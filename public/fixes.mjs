@@ -7,7 +7,7 @@ export function suggestFix(item){
     const names=digits[item.language].split(' ');
     const found=[...item.text.matchAll(/\d(?:[\d ]*\d)?/g)].filter(m=>m[0].replaceAll(' ','')===item.expected);
     if(found.length!==1)return null;
-    return {text:item.text.replace(found[0][0],[...item.expected].map(d=>names[d]).join(' ')),why:'Spell out every digit'};
+    return {text:item.text.replace(found[0][0],item.expected.match(/.{1,2}/g).map(pair=>[...pair].map(d=>names[d]).join(' ')).join(', ')),why:'Spell out the digits in pairs, with a comma after each pair'};
   }
   if(item.valueType==='time'&&parts[item.language]){
     const m=item.text.match(/\b(\d{1,2}):(\d{2})\s*([AP])M\b/i);if(!m||+m[1]<1||+m[1]>12)return null;

@@ -27,12 +27,14 @@ export function normalize(input,type,{dayFirst=false}={}){
   if(type==='digits'){
     if(/[−+-]\s*\d|\d[.,]\d/.test(s))return unknown;
     const tokens=s.match(/\d+|[\p{L}\p{M}]+|[.,+%-]/gu)||[];
-    let out='',repeat=1,ended=false;
+    let out='',repeat=1,ended=false,worded=false;
     for(const word of tokens){
+      // A comma between digits written as words is a pause, not the end of the number.
+      if(word===','&&worded&&repeat===1)continue;
       if(word==='double'||word==='triple'){if(repeat!==1||ended)return unknown;repeat=word==='double'?2:3;continue;}
       const digit=Math.max(english.indexOf(word),spokenDigit(word)),part=digit>=0?String(digit):/^\d+$/.test(word)?word:null;
-      if(part!==null){if(ended||repeat>1&&part.length!==1)return ambiguous;out+=part.repeat(repeat);repeat=1;}
-      else {if(repeat!==1)return unknown;if(out)ended=true;}
+      if(part!==null){if(ended||repeat>1&&part.length!==1)return ambiguous;out+=part.repeat(repeat);repeat=1;worded=digit>=0;}
+      else {if(repeat!==1)return unknown;if(out)ended=true;worded=false;}
     }
     return out && repeat===1?ok(out):unknown;
   }

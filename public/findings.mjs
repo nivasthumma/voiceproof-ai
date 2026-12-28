@@ -27,7 +27,7 @@ async function load(){
     const s=element('section');s.append(element('p',language(r.item.language)+' · '+r.item.category),element('h2',(i+1)+'. '+r.title),element('p',r.item.text),element('p','Expected: '+r.item.expected));
     s.firstChild.className='eyebrow';const grid=element('div');grid.className='panels';grid.append(...r.voices.map(voice));s.append(grid);
     if(r.fix){
-      const box=element('article');box.className='fix';box.append(element('h3','Suggested fix: '+r.fix.why),element('p',r.fix.text),element('p',fixText(r.fix)));
+      const box=element('article');box.className='fix';box.append(element('h3','Suggested fix: '+r.fix.why),element('p',r.fix.text),element('p',fixText(r.fix)),...r.fix.others.map(o=>element('p','Other wording tried: '+o.text+' '+fixText(o))));
       if(data.live){const test=element('button',r.fix.takes?'Test 3 more takes':'Test this fix with 3 takes');test.onclick=guard(async()=>{
         if(!confirm('Generate 3 clips with Voice A? This uses three speech and three transcription requests.'))return;
         test.disabled=true;test.textContent='Testing…';

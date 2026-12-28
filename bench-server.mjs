@@ -128,8 +128,10 @@ export function benchmark(config,perform,{path,env=process.env,relisten}={}){
       if(confirm!==true)fail('Confirm the test first.');
       const item=cases.find(c=>c.id===caseId),fix=item&&suggestFix(item);
       if(!fix)fail('No suggested fix for this case.');
-      const id=fixId(item.id),known=cases.find(c=>c.id===id);
-      if(known&&known.text!==fix.text)fail('A different case already uses the ID '+id+'.');
+      // Findings with the same value share one fix. A reworded suggestion gets its own ID so earlier takes keep their text.
+      const known=cases.find(c=>c.language===item.language&&c.text===fix.text);
+      let id=known?.id??fixId(item.id);
+      for(let n=2;!known&&cases.some(c=>c.id===id);n++)id=fixId(item.id+'-'+n);
       if(!known)this.import({format:'json',text:JSON.stringify([{...item,id,text:fix.text,validation:'Suggested fix, requires native-speaker validation'}])});
       return this.start({id:this.preview({ids:[id],profiles:['configured'],repetitions:3,concurrency:1}).id,confirm});
     },
