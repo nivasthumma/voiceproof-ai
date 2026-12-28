@@ -1,11 +1,23 @@
 import {storeReport,listReports,removeReport} from './archive.mjs';
 import {cases} from './cases.mjs';
-import {wholeAmount, transcriptAmount, assess} from './score.mjs';
+import {transcriptAmount, assess} from './score.mjs';
+import {evaluate, normalize} from './evaluate.mjs';
 
 const $ = id => document.getElementById(id);
 const show = (id, on) => { $(id).hidden = !on; };
 const put = (id, value) => { $(id).textContent = value; };
 const money = value => value === null ? 'Unclear' : '₹' + value.toLocaleString('en-IN');
+// Built-in cases hold whole-rupee numbers. Custom cases hold text plus a valueType.
+const display = (item, value) => !item.valueType ? money(value) : value === null ? 'Unclear' : (item.valueType === 'currency' && /^\d/.test(value) ? '₹' : '') + value;
+function score(item, transcript, reviews) {
+  if (!item.valueType) {
+    const extracted = transcriptAmount(transcript);
+    return {extracted, mismatch:extracted !== null && extracted !== item.expected, result:assess(item.expected, extracted, reviews)};
+  }
+  const e = evaluate(item, transcript, reviews);
+  return {extracted:e.machine.value, mismatch:e.matched === false,
+    result:assess(true, e.matched, e.votes, item.valueType === 'currency' ? 'amount' : 'value')};
+}
 const current = () => cases.find(c => c.id === $('case').value);
 let status = {configured:false}, session, url, unsaved = false;
 const replaceOK = () => !unsaved || confirm('Replace the current test? Export first if you want to keep the answers.');
@@ -16,7 +28,7 @@ function message(text = '') {
 function optionsFor(language) {
   $('case').replaceChildren();
   cases.filter(c => c.language === language).forEach(item => {
-    $('case').add(new Option(item.id.toUpperCase() + ' · ' + money(item.expected), item.id));
+    $('case').add(new Option((item.valueType ? 'Custom' : item.id.toUpperCase()) + ' · ' + display(item, item.expected), item.id));
   });
 }
 function clearAudio() {
@@ -40,17 +52,16 @@ function render() {
   const source = $('mode').value;
   const example = source === 'example';
   const reviews = session?.reviews || [];
-  const extracted = transcriptAmount(session?.transcript);
+  const {extracted, mismatch, result} = score(c, session?.transcript, reviews);
   const mark = document.createElement('mark');
-  mark.textContent = money(c.expected);
-  const [prefix, suffix] = c.text.split(mark.textContent);
-  if(suffix===undefined)put('prompt',c.text);else $('prompt').replaceChildren(prefix, mark, suffix);
-  put('expected', money(c.expected));
-  put('asr', !session ? '—' : extracted === null ? (session.transcript ? 'Read manually' : 'Unavailable') : money(extracted));
-  $('asr').classList.toggle('warn', extracted !== null && extracted !== c.expected);
-  const result = assess(c.expected, extracted, reviews);
+  mark.textContent = c.valueType ? c.expected : money(c.expected);
+  const at = c.text.indexOf(mark.textContent);
+  if(at<0)put('prompt',c.text);else $('prompt').replaceChildren(c.text.slice(0,at), mark, c.text.slice(at+mark.textContent.length));
+  put('expected', display(c, c.expected));
+  put('asr', !session ? '—' : extracted === null ? (session.transcript ? 'Read manually' : 'Unavailable') : display(c, extracted));
+  $('asr').classList.toggle('warn', mismatch);
   put('reviewLabel', reviews.length > 1 ? 'Listeners who matched' : 'Blind listener');
-  put('human', reviews.length > 1 ? result.matched + ' of ' + reviews.length : reviews.length ? money(reviews[0]) : '—');
+  put('human', reviews.length > 1 ? result.matched + ' of ' + reviews.length : reviews.length ? display(c, reviews[0]) : '—');
   $('human').classList.toggle('warn', result.different + result.unclear > 0);
   put('outcome', session ? result.title : source === 'file' ? 'Load a recording' : 'Waiting for audio');
   put('why', session ? result.note : source === 'file' ? 'Choose a file that matches this prompt. It stays in your browser.' :
@@ -58,7 +69,7 @@ function render() {
   $('verdict').className = session ? result.level : '';
   show('details', Boolean(session));
   put('evidence', 'Transcript — ' + (session?.transcript || 'Unavailable'));
-  put('answers', 'Answers — ' + (reviews.map(money).join(', ') || 'Pending'));
+  put('answers', 'Answers — ' + (reviews.map(v => display(c, v)).join(', ') || 'Pending'));
   $('export').disabled = !session;
   put('export', example ? 'Export example JSON ↓' : 'Export report ↓');
   $('start').disabled = !url;
@@ -142,12 +153,18 @@ function setBusy(busy) {
   put('generate', busy ? 'Generating and transcribing…' : 'Generate speech');
 }
 $('voice').onchange=()=>show('paceField',$('voice').value==='baseline');
+const hints = {currency:'For example 1500 or 1500.75.',digits:'Digits only, including leading zeros. For example 007401.',
+  date:'Use YYYY-MM-DD. Say DD/MM/YYYY in the prompt if its date could be read either way.',time:'For example 11:45 PM or 23:45.',decimal:'For example 0.005.',
+  percent:'For example 12.75%.',measure:'Include the unit: kg, g, litres or ml. For example 2.5 kg.',name:'Spell the name exactly as it appears in the prompt.'};
+const hint = () => put('customHint', hints[$('customType').value]);
+$('customType').onchange = hint; hint();
 $('addPrompt').onclick=()=>{
-  const text=$('customText').value.trim(),expected=wholeAmount($('customExpected').value);
-  if(!text||expected===null)return message('Enter a prompt and an expected whole-rupee amount.');
+  const text=$('customText').value.trim(),expected=$('customExpected').value.trim(),valueType=$('customType').value;
+  if(!text||normalize(expected,valueType).state!=='ok')return message('Enter a prompt and an expected value. '+hints[valueType]);
+  message();
   if(!replaceOK())return;
   const language=$('language').value,id='custom-'+crypto.randomUUID();
-  cases.push({id,language,label:current().label,text,expected,datasetVersion:'custom',validation:'User provided'});
+  cases.push({id,language,label:current().label,text,expected,valueType,acceptedVariants:[],datasetVersion:'custom',validation:'User provided'});
   optionsFor(language);$('case').value=id;unsaved=false;$('case').dispatchEvent(new Event('change'));
 };
 $('transcribeUpload').onclick=async()=>{
@@ -199,14 +216,15 @@ function startReview() {
   $('audio').pause();
   const token = crypto.randomUUID();
   channel = new BroadcastChannel('vp-' + token);
-  const run = session;
+  const run = session, typed = Boolean(current().valueType);
   let answered = false;
   channel.onmessage = ({data}) => {
     if (run !== session) return;
-    if (data.type === 'ready') channel.postMessage({type:'clip',clip:recording});
+    if (data.type === 'ready') channel.postMessage({type:'clip',typed,clip:recording});
     if (data.type === 'finish') { closeReview(); render(); $('start').focus(); }
     if (data.type !== 'answer' || answered) return;
-    if (!(data.value === null || Number.isSafeInteger(data.value) && data.value >= 0 && data.value <= 999999999)) return;
+    const text = typeof data.value === 'string' && data.value.trim() && data.value.length <= 150;
+    if (!(data.value === null || typed && text || !typed && Number.isSafeInteger(data.value) && data.value >= 0 && data.value <= 999999999)) return;
     answered = true;
     session.reviews.push(data.value);
     unsaved = true;
@@ -219,11 +237,10 @@ function startReview() {
 }
 $('start').onclick = startReview;
 function makeReport() {
-  const extracted = transcriptAmount(session.transcript);
-  const item = current();
+  const item = current(), {extracted, result} = score(item, session.transcript, session.reviews);
   return {project:'VoiceProof AI', illustrativeOnly:['illustration','practice'].includes(session.source), ...session,
-    testCase:item, currency:'INR', transcriptAmount:extracted, assessment:assess(item.expected, extracted, session.reviews),
-    interpretation:'Null answer means unclear. Null transcript amount requires manual review. Disagreement alone does not identify a cause.'};
+    testCase:item, ...(item.valueType ? {transcriptValue:extracted} : {currency:'INR', transcriptAmount:extracted}), assessment:result,
+    interpretation:'Null answer means unclear. Null transcript amount or value requires manual review. Disagreement alone does not identify a cause.'};
 }
 function download(report) {
   const link = document.createElement('a');

@@ -105,7 +105,7 @@ export function makeServer(config, request = fetch, benchOptions) {
       if (req.method==='POST' && req.url.startsWith('/api/bench/')) {
         if (req.headers.origin!=='http://'+host || req.headers['content-type']!=='application/json') return send(403,{error:'Use the local app.'});
         const action=req.url.slice(11);
-        if (!['import','preview','start','control','evidence','invite','reconcile','purge'].includes(action)) return send(404,{error:'Unknown action.'});
+        if (!['import','preview','start','control','evidence','invite','revoke','reconcile','purge'].includes(action)) return send(404,{error:'Unknown action.'});
         const parts=[]; let length=0;
         for await (const part of req) {
           length+=part.length;
@@ -128,6 +128,7 @@ export function makeServer(config, request = fetch, benchOptions) {
         const bytes=Buffer.concat(chunks);
         if(bytes.length<=44||bytes.toString('ascii',0,4)!=='RIFF'||bytes.toString('ascii',8,12)!=='WAVE')return send(400,{error:'External transcription requires a WAV recording.'});
         if(running)return send(409,{error:'Wait for the current speech request.'});
+        try{bench().reserveLab();}catch(e){return send(e.status||500,{error:e.status?e.message:'Local storage unavailable. No request was sent.'});}
         running=true;
         try{
           const form=new FormData();form.set('file',new Blob([bytes],{type:'audio/wav'}),'sample.wav');form.set('model',config.stt);form.set('mode','transcribe');form.set('language_code',language);
@@ -158,6 +159,7 @@ export function makeServer(config, request = fetch, benchOptions) {
       } catch {}
       if (!item) return send(400, {error:'Unknown case.'});
       if (running) return send(409, {error:'A test is already in progress.'});
+      try{bench().reserveLab();}catch(e){return send(e.status||500,{error:e.status?e.message:'Local storage unavailable. No request was sent.'});}
       running = true;
       try {
         const result = await run(item, cfg, request);

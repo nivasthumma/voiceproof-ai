@@ -29,12 +29,18 @@
 - Public practice and invitation portal, aggregate shareable reports, CSV/JSON downloads, browser PDF printing and evidence-based feedback drafts.
 - Docker packaging, offline CI checks, responsive dashboard, optional dark theme and demo/deployment guide.
 
+## Implemented — Follow-up
+
+- Speech Lab requests share the daily credit limit and demo reserve with batches.
+- Open invitations can be listed and revoked individually. Expired invitations are deleted.
+- Shared summaries open as a readable report.
+- Custom Speech Lab prompts support every benchmark value type.
+
 ## Remaining product scope
 
 - Hosted database supports a single SQLite writer. Multi-instance PostgreSQL deployment requires a storage adapter.
 - Broader language normalization needs native review. Verified beta price schedules, real feedback and live pilot statistics require operator evidence.
 - Cross-browser/device accessibility review and an actual hosted deployment remain release activities.
-- Custom Speech Lab prompts currently evaluate whole rupees. Other value types use the benchmark dataset importer.
 
 ## Requires external input
 

@@ -83,8 +83,9 @@ test('Speech errors never send bad data to transcription',async () => {
     assert.ok(!JSON.stringify(result).includes(config.model));
   }
 });
-async function local(t, cfg, mock) {
-  const server = makeServer(cfg, mock);
+async function local(t, cfg, mock, env = {}) {
+  // Speech Lab reservations are stored, so tests must never open the real local database.
+  const server = makeServer(cfg, mock, {path:':memory:',env});
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(() => {server.close(); server.closeAllConnections();});
@@ -140,4 +141,27 @@ test('custom prompt and optional WAV transcription require validated operator in
   const upload=body=>fetch(base+'/api/transcribe?language=en-IN',{method:'POST',headers:{origin:base,'Content-Type':'audio/wav'},body});
   assert.equal((await upload(Buffer.from('invalid'))).status,400);assert.equal(bodies.length,2);
   assert.deepEqual(await (await upload(wav)).json(),{transcript:'1500'});assert.equal(bodies.length,3);
+});
+test('Speech Lab requests share the daily limit and reserve with batches',async t=>{
+  let hits=0;
+  const mock=async url=>{hits++;return url.endsWith('text-to-speech')?voice():Response.json({transcript:'1500'});};
+  const env={DAILY_CREDIT_LIMIT:'3',CREDITS_PER_RUN_CAP:'1'};
+  const base=await local(t,config,mock,env),headers={origin:base,'Content-Type':'application/json'};
+  const act=async(action,body)=>{const r=await fetch(base+'/api/bench/'+action,{method:'POST',headers,body:JSON.stringify(body)});return {status:r.status,...await r.json()};};
+  const upload=()=>fetch(base+'/api/transcribe?language=en-IN',{method:'POST',headers:{origin:base,'Content-Type':'audio/wav'},body:wav});
+  assert.equal((await post(base,'te-01')).status,200);assert.equal((await upload()).status,200);assert.equal(hits,3);
+  const plan=ids=>act('preview',{ids,profiles:['configured'],repetitions:1,concurrency:1});
+  assert.match((await act('start',{id:(await plan(['te-01','te-02'])).id,confirm:true})).error,/Daily credit/);
+  assert.equal((await act('start',{id:(await plan(['te-01'])).id,confirm:true})).reservedCredits,1);
+  for(let i=0;i<100&&hits<5;i++)await new Promise(r=>setTimeout(r,5));
+  const blocked=await post(base,'te-01');assert.equal(blocked.status,400);assert.match((await blocked.json()).error,/Daily credit/);
+  assert.equal((await upload()).status,400);assert.equal(hits,5);
+});
+test('Speech Lab respects the demo reserve and fails closed without a ceiling',async t=>{
+  let hits=0;const mock=async url=>{hits++;return url.endsWith('text-to-speech')?voice():Response.json({transcript:'1500'});};
+  const reconcile=base=>fetch(base+'/api/bench/reconcile',{method:'POST',headers:{origin:base,'Content-Type':'application/json'},body:'{"balance":10,"reserve":8}'});
+  const base=await local(t,config,mock,{CREDITS_PER_RUN_CAP:'2'});await reconcile(base);
+  assert.equal((await post(base,'te-01')).status,200);assert.match((await (await post(base,'te-01')).json()).error,/reserve/);assert.equal(hits,2);
+  const open=await local(t,config,mock);await reconcile(open);
+  assert.match((await (await post(open,'te-01')).json()).error,/ceiling/);assert.equal(hits,2);
 });

@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {isIP} from 'node:net';
 const assets=new Map([
   ['/demo',['portal.html','text/html']],['/',['portal.html','text/html']],['/shared/view',['portal.html','text/html']],
-  ['/shared/client',['portal.mjs','text/javascript']],['/shared/style',['style.css','text/css']],['/shared/practice',['practice.wav','audio/wav']]
+  ['/shared/client',['portal.mjs','text/javascript']],['/shared/metrics.mjs',['metrics.mjs','text/javascript']],['/shared/style',['style.css','text/css']],['/shared/practice',['practice.wav','audio/wav']]
 ]);
 // Only trust the last X-Forwarded-For entry, which the adjacent proxy writes. Earlier entries are client-supplied.
 function clientAddress(req,trustProxy){

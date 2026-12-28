@@ -45,7 +45,7 @@
         <label>Language<select id="language"></select></label>
         <label>Case<select id="case"></select></label>
       </div>
-      <details id="customEditor"><summary>Create a custom bill reminder</summary><label>Prompt (500 characters maximum)<textarea id="customText" maxlength="500"></textarea></label><label>Expected whole rupees<input id="customExpected" inputmode="numeric"></label><button id="addPrompt">Use custom prompt</button></details><div class="prompt" id="prompt"></div>
+      <details id="customEditor"><summary>Create a custom prompt</summary><label>Prompt (500 characters maximum)<textarea id="customText" maxlength="500"></textarea></label><label>What should listeners identify?<select id="customType"><option value="currency">Amount in rupees</option><option value="digits">Phone number, code or PIN</option><option value="date">Date</option><option value="time">Time</option><option value="decimal">Decimal number</option><option value="percent">Percentage</option><option value="measure">Weight or volume</option><option value="name">Name</option></select></label><label>Expected value<input id="customExpected" maxlength="100" autocomplete="off" aria-describedby="customHint"></label><p class="fine" id="customHint"></p><button id="addPrompt">Use custom prompt</button></details><div class="prompt" id="prompt"></div>
       <div id="example">
         <button class="primary" id="live">Set up Sarvam <span aria-hidden="true">→</span></button>
         <p class="fine">Have a recording? Choose “My audio file” to review it locally.</p>

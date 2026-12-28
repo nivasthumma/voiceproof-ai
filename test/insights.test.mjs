@@ -57,3 +57,16 @@ test('portal rate limit separates proxied clients and ignores untrusted or forge
   assert.equal(await trusted('198.51.100.200, 203.0.113.1'),429);assert.equal(await trusted('203.0.113.2'),200);
   assert.equal(await direct('198.51.100.200'),429);
 });
+test('open invitations can be revoked and expired ones are deleted without losing preferences',async t=>{
+  const {w,b}=await workspace();t.after(()=>w.close());
+  const ids=b.tasks.map(t=>t.id),keep=w.invite({kind:'listen',ids:[ids[0]]}),drop=w.invite({kind:'listen',ids:[ids[1]]});
+  const [row]=w.catalog().invitations.filter(r=>r.ids[0]===ids[1]);
+  assert.ok(!JSON.stringify(w.catalog()).includes(drop.token));
+  assert.throws(()=>w.sharing.read(row.id));
+  w.revoke({id:row.id});assert.throws(()=>w.sharing.read(drop.token));assert.throws(()=>w.sharing.answer(drop.token,{value:'1500'}));
+  assert.throws(()=>w.revoke({id:row.id}),/already used/);assert.throws(()=>w.revoke({}),/already used/);assert.equal(w.sharing.read(keep.token).kind,'listen');
+  const pair=w.invite({kind:'pair',ids});w.sharing.answer(pair.token,{value:'equal'});
+  assert.equal(w.catalog().invitations.length,1);
+  t.mock.timers.enable({apis:['Date'],now:Date.now()+90000000});
+  assert.equal(w.catalog().invitations.length,0);assert.equal(w.catalog().preferences.length,1);
+});

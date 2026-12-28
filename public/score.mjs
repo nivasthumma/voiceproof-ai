@@ -24,7 +24,7 @@ export function transcriptAmount(input) {
   if (/[\p{L}\p{N}_]/u.test(before + after)) return null;
   return wholeAmount(token);
 }
-export function assess(expected, transcript, reviews) {
+export function assess(expected, transcript, reviews, noun = 'amount') {
   const count = reviews.length;
   const matched = reviews.filter(n => n === expected).length;
   const unclear = reviews.filter(n => n === null).length;
@@ -34,9 +34,9 @@ export function assess(expected, transcript, reviews) {
   }
   if (!count) return result('wait', 'Ready for a listener', 'Hide the prompt before passing the device to someone else.');
   if (different || unclear) {
-    return result('flag', 'Review the audio', 'At least one listener heard another amount or was unsure. Replay the clip and get an independent second opinion.');
+    return result('flag', 'Review the audio', 'At least one listener heard another ' + noun + ' or was unsure. Replay the clip and get an independent second opinion.');
   }
-  if (transcript === null) return result('wait', 'Check the transcript manually', 'Listeners heard the expected amount. No single numeric transcript amount could be confirmed.');
+  if (transcript === null) return result('wait', 'Check the transcript manually', 'Listeners heard the expected ' + noun + '. No single transcript ' + noun + ' could be confirmed.');
   if (transcript !== expected) return result('flag', 'Check the transcript', 'The listener responses match the prompt. The transcript differs. Verify the recording before attributing an error.');
-  return result('ok', 'Amounts agree', 'The prompt, transcript and listener responses agree for this clip.');
+  return result('ok', noun === 'amount' ? 'Amounts agree' : 'Values agree', 'The prompt, transcript and listener responses agree for this clip.');
 }

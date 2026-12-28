@@ -20,6 +20,7 @@ export function benchmark(config,perform,{path,env=process.env}={}){
   db.exec('CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY, data TEXT NOT NULL)');
   const all=()=>[...batches.values()].flatMap(b=>b.tasks);
   const ledger=()=>JSON.parse(db.prepare('SELECT data FROM preferences WHERE id=1').get()?.data||'null');
+  db.exec('CREATE TABLE IF NOT EXISTS lab_runs (id INTEGER PRIMARY KEY, created TEXT NOT NULL, credits REAL)');
   const invitations=sharing(db,id=>all().find(t=>t.id===id),all,(id,answer,token)=>{
     const b=[...batches.values()].find(b=>b.tasks.some(t=>t.id===id));
     const t=b.tasks.find(t=>t.id===id);
@@ -33,6 +34,25 @@ export function benchmark(config,perform,{path,env=process.env}={}){
       for(const t of b.tasks)if(['queued','running'].includes(t.state))t.state='interrupted';
       save(b);
     }
+  }
+  // Batches and Speech Lab requests draw on the same limits. Runs made without a ceiling count at the current one.
+  function held(since,cap){
+    const lab=db.prepare('SELECT credits,1 AS count FROM lab_runs WHERE created>=?').all(since);
+    const queued=[...batches.values()].filter(b=>b.created>=since).map(b=>({credits:b.reservedCredits,count:b.originalCount??b.tasks.length}));
+    return [...lab,...queued].reduce((sum,r)=>sum+(r.credits??r.count*cap),0);
+  }
+  function admit(count){
+    const account=ledger(),limited=Boolean(env.DAILY_CREDIT_LIMIT);
+    if(!account&&!limited)return null;
+    const cap=Number(env.CREDITS_PER_RUN_CAP);
+    if(!Number.isFinite(cap)||cap<=0)fail('Set a verified per-run credit ceiling (CREDITS_PER_RUN_CAP) before using a daily limit or reserve.');
+    if(account&&account.balance-held(account.date,cap)-count*cap<account.reserve)fail('This request would reach the demo reserve.');
+    if(limited){
+      const limit=Number(env.DAILY_CREDIT_LIMIT);
+      if(!Number.isFinite(limit)||limit<=0)fail('Set a valid daily credit limit.');
+      if(held(new Date().toISOString().slice(0,10),cap)+count*cap>limit)fail('Daily credit reservation limit exceeded.');
+    }
+    return count*cap;
   }
   const maxSize=configuredLimit(env.MAX_BATCH_SIZE,25,100),maxConcurrency=configuredLimit(env.MAX_CONCURRENCY,2,8);
   function estimate(tasks){
@@ -88,6 +108,11 @@ export function benchmark(config,perform,{path,env=process.env}={}){
   return {
     sharing:invitations,
     invite(body){return invitations.invite(body);},
+    revoke(body){return invitations.revoke(body);},
+    reserveLab(){
+      const credits=admit(1);
+      db.prepare('INSERT INTO lab_runs(created,credits) VALUES(?,?)').run(new Date().toISOString(),credits);
+    },
     purge({id,confirm}){
       const b=get(id);
       if(confirm!==true||workers.has(id))fail('Confirm deletion after the batch has stopped.');
@@ -111,7 +136,7 @@ export function benchmark(config,perform,{path,env=process.env}={}){
       return record;
     },
     close(){db.close();},
-    catalog(){return {reviewOrigin:env.PUBLIC_ORIGIN||null,account:ledger(),preferences:invitations.preferences(),cases,maxSize,maxConcurrency,live:Boolean(config.live&&config.key),batches:[...batches.values()].sort((a,b)=>b.created.localeCompare(a.created))};},
+    catalog(){const account=ledger();return {invitations:invitations.pending(),labRuns:db.prepare('SELECT count(*) AS n FROM lab_runs').get().n,heldCredits:account?held(account.date,Number(env.CREDITS_PER_RUN_CAP)||0):null,reviewOrigin:env.PUBLIC_ORIGIN||null,account,preferences:invitations.preferences(),cases,maxSize,maxConcurrency,live:Boolean(config.live&&config.key),batches:[...batches.values()].sort((a,b)=>b.created.localeCompare(a.created))};},
     import(body){
       if(typeof body.text!=='string'||!['json','csv'].includes(body.format))fail('Expected JSON or CSV.');
       let rows;try{rows=importCases(body.text,body.format,cases);}catch(e){fail(e.message);}
@@ -134,22 +159,9 @@ export function benchmark(config,perform,{path,env=process.env}={}){
       const p=previews.get(body.id);
       if(!p||p.expires<Date.now())fail('Preview expired. Estimate again.');
       const tasks=p.tasks;
-      const account=ledger();
-      const cap=Number(env.CREDITS_PER_RUN_CAP);
-      if(account){
-        if(!Number.isFinite(cap)||cap<=0)fail('Set a verified per-run credit ceiling to protect the reserve.');
-        const used=[...batches.values()].filter(b=>b.created>=account.date).reduce((n,b)=>n+(b.reservedCredits??b.tasks.length*cap),0);
-        if(account.balance-used-tasks.length*cap<account.reserve)fail('This batch would reach the demo reserve.');
-      }
-      if(env.DAILY_CREDIT_LIMIT){
-        const limit=Number(env.DAILY_CREDIT_LIMIT), ceiling=Number(env.CREDITS_PER_RUN_CAP);
-        if(!(limit>0 && Number.isFinite(limit) && ceiling>0 && Number.isFinite(ceiling)))fail('Set a verified per-run credit ceiling before using a daily limit.');
-        const day=new Date().toISOString().slice(0,10);
-        const reserved=[...batches.values()].filter(b=>b.created.startsWith(day)).reduce((sum,b)=>sum+(b.reservedCredits??(b.originalCount??b.tasks.length)*ceiling),0);
-        if(reserved+tasks.length*ceiling>limit)fail('Daily batch credit reservation limit exceeded.');
-      }
+      const reservedCredits=admit(tasks.length);
       previews.delete(body.id);
-      const b={id:body.id,created:new Date().toISOString(),state:'running',concurrency:p.concurrency,reservedCredits:(env.DAILY_CREDIT_LIMIT||account)?tasks.length*Number(env.CREDITS_PER_RUN_CAP):null,estimate:estimate(tasks),tasks};
+      const b={id:body.id,created:new Date().toISOString(),state:'running',concurrency:p.concurrency,reservedCredits,estimate:estimate(tasks),tasks};
       batches.set(b.id,b);save(b);workers.set(b.id,new Map());pump(b);return b;
     },
     control({id,action}){

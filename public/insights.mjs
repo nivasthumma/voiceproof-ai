@@ -55,11 +55,22 @@ function feedback(){
 }
 function report(){const id=$('scope').value;return publicReport(id?data.batches.find(b=>b.id===id).tasks:tasks);}
 function download(name,body,type){const a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(new Blob([body],{type}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
+async function invitations(){
+  const kinds={listen:'Listening review',pair:'Blind A/B',report:'Benchmark summary'},box=$('invitations');
+  const {invitations:rows}=await api();box.replaceChildren();
+  if(!rows.length)box.append(element('p','No open links.'));
+  for(const r of rows){
+    const about=[kinds[r.kind],...r.ids.slice(0,1).map(id=>byId(id)?.item.id),'expires '+new Date(r.expires).toLocaleString()].filter(Boolean).join(' · ');
+    const line=element('p',about+' '),revoke=element('button','Revoke');revoke.setAttribute('aria-label','Revoke '+about);
+    revoke.onclick=guard(async()=>{if(!confirm('Revoke this link? The recipient will no longer be able to open or answer it.'))return;try{await api('revoke',{id:r.id});}finally{await invitations();}});
+    line.append(revoke);box.append(line);
+  }
+}
 async function invite(kind,ids){
   const {token}=await api('invite',{kind,ids});
   const url=new URL('/shared/view',data.reviewOrigin||location.origin);url.hash=token;
   $('link').href=url;$('link').textContent='Open '+kind+' link';$('linkHelp').textContent=data.reviewOrigin?'Copy the link address for the recipient.':'This link opens on this device. Configure the public origin for remote listeners.';
-  $('linkDialog').showModal();
+  $('linkDialog').showModal();await invitations();
 }
 async function load(){
   data=await api();tasks=data.batches.flatMap(b=>b.tasks.map(t=>({...t,day:b.created.slice(0,10)})));clips=tasks.filter(t=>t.hasAudio);
@@ -76,11 +87,11 @@ async function load(){
   counts('Run latency',t=>t.elapsedMs<2000?'Under 2 s':t.elapsedMs<10000?'2–10 s':'10 s or more',tasks.filter(t=>Number.isFinite(t.elapsedMs)));
   table($('charts'),'Recent activity',['Case','Date (UTC)','Result'],tasks.slice(0,8).map(t=>[t.item.id,t.day,t.evaluation?.status||t.state]));
   breakdown($('voiceTable'),'Voice profiles',group(tasks,t=>t.profile==='configured'?'Voice A':'Voice B'));
-  for(const id of ['left','recording'])options(id,clips.map(t=>[t.id,label(t)]));pairOptions();$('invite').disabled=!clips.length;
+  for(const id of ['left','recording'])options(id,clips.map(t=>[t.id,label(t)]));pairOptions();$('invite').disabled=!clips.length;await invitations();
   options('scope',[['','All stored batches'],...data.batches.filter(b=>b.state!=='deleted').map(b=>[b.id,b.created])]);options('issue',tasks.filter(t=>['completed','failed'].includes(t.state)).map(t=>[t.id,label(t)]));feedback();
   const account=data.account,planned=data.batches.reduce((n,b)=>n+b.estimate.characters,0);
-  $('usage').textContent=planned+' TTS input characters planned across submitted batches. Pricing requires verification.';
-  if(account){const held=data.batches.filter(b=>b.created>=account.date).reduce((n,b)=>n+(b.reservedCredits||0),0);$('usage').textContent+=' Reconciled '+account.balance+' credits on '+account.date+'. Estimated remaining after reservations: '+(account.balance-held)+'. Demo reserve: '+account.reserve+'.';}
+  $('usage').textContent=planned+' TTS input characters planned across submitted batches. '+data.labRuns+' Speech Lab requests. Pricing requires verification.';
+  if(account){const held=data.heldCredits;$('usage').textContent+=' Reconciled '+account.balance+' credits on '+account.date+'. Estimated remaining after reservations: '+(account.balance-held)+'. Demo reserve: '+account.reserve+'.';}
 }
 $('left').onchange=pairOptions;$('right').onchange=showComparison;$('issue').onchange=feedback;
 $('invite').onclick=guard(()=>invite('listen',[$('recording').value]));$('pair').onclick=guard(()=>invite('pair',[$('left').value,$('right').value]));$('share').onclick=guard(()=>invite('report',[]));$('closeDialog').onclick=()=>$('linkDialog').close();

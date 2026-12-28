@@ -1,3 +1,4 @@
+import {ratio} from './metrics.mjs';
 const $=id=>document.getElementById(id),token=location.hash.slice(1),practice=location.pathname!=='/shared/view';
 let kind='listen',plays=0,busy=false,started=Date.now();
 window.addEventListener('hashchange',()=>location.reload());
@@ -5,11 +6,35 @@ async function post(route,extra={}){
   const r=await fetch('/shared/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,...extra})});
   if(!r.ok)throw Error((await r.json()).error);return r;
 }
+const element=(tag,text='')=>Object.assign(document.createElement(tag),{textContent:text});
+function showReport(report){
+  const box=$('clips'),o=report.overview,language=new Intl.DisplayNames('en',{type:'language'});
+  document.title='VoiceProof AI · Benchmark report';box.parentElement.classList.add('report');
+  $('title').textContent='Benchmark report';$('guide').textContent='Snapshot from '+new Date(report.generated).toLocaleString()+(report.datasetVersions.length?' · dataset '+report.datasetVersions.join(', '):'');
+  if(!o.completed)box.append(element('p','No benchmark results were available when this summary was shared.'));
+  const cards=element('div');cards.className='cards';
+  const time=t=>t.n?Math.round(t.median)+' ms (n='+t.n+')':'No timings';
+  for(const [name,value] of [['Completed tests',o.completed],['Listener responses',o.responses],['Transcript match',ratio(o.machine)],['Listener match',ratio(o.listeners)],['Unclear answers',ratio(o.unclear)],['Flagged for review',o.flagged],['Median speech time',time(o.tts)],['Median transcription time',time(o.stt)]]){
+    const card=element('article');card.append(element('small',name),element('strong',String(value)));cards.append(card);
+  }
+  box.append(cards);
+  const name=s=>s[0].toUpperCase()+s.slice(1);
+  for(const [title,rows,label] of [['Languages',report.languages,s=>language.of(s.split('-')[0])],['Categories',report.categories,name],['Voices',report.voices,name]]){
+    if(!rows.length)continue;
+    const wrap=element('div'),table=element('table'),head=table.createTHead().insertRow(),body=table.createTBody();wrap.className='tableWrap';wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label',title);
+    for(const h of [title.replace(/ies$/,'y').replace(/s$/,''),'Completed','Transcript match','Listener match','Flagged']){const th=element('th',h);th.scope='col';head.append(th);}
+    for(const r of rows){const tr=body.insertRow(),th=element('th',label(r.label));th.scope='row';tr.append(th,...[r.completed,ratio(r.machine),ratio(r.listeners),r.flagged].map(v=>element('td',String(v))));}
+    wrap.append(table);box.append(element('h2',title),wrap);
+  }
+  box.append(element('h2','How to read this'),element('p',report.method),element('p',report.limitation));
+  const save=element('button','Download report data (JSON)');
+  save.onclick=()=>{const a=element('a');a.download='voiceproof-summary.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
+  box.append(save);
+}
 async function init(){
   let report;if(!practice)({kind,report}=await (await post('open')).json());
   if(kind==='report'){
-    $('title').textContent='Benchmark report';$('guide').textContent=report.method;
-    const pre=document.createElement('pre');pre.textContent=JSON.stringify(report,null,2);$('clips').append(pre);return;
+    showReport(report);return;
   }
   const pair=kind==='pair',heard=new Set();$('title').textContent=pair?'Which voice sounds clearer?':practice?'Can you hear the right amount?':'What detail did you hear?';
   $('guide').textContent=practice?'Play the English practice clip, then enter the amount in digits. This offline recording is a demonstration.':'Listen to each recording before answering. Your response is anonymous.';

@@ -1,0 +1,49 @@
+import {test,expect} from '@playwright/test';
+import {readFileSync} from 'node:fs';
+import {once} from 'node:events';
+import {makeServer,settings} from '../server.mjs';
+const audio=readFileSync(new URL('../public/practice.wav',import.meta.url)).toString('base64');
+async function serve(transcript,run){
+  const server=makeServer(settings({ENABLE_LIVE_API:'true',SARVAM_API_KEY:'test'}),async url=>Response.json(url.endsWith('text-to-speech')?{audios:[audio]}:{transcript}),{path:':memory:',env:{}});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  try{await run('http://127.0.0.1:'+server.address().port);}finally{server.close();server.closeAllConnections();}
+}
+test('custom time prompt is validated, scored and reviewed as a typed value',async({page,context})=>{
+  await serve('Your train leaves at 11:45 PM.',async base=>{
+    page.on('dialog',d=>d.accept());
+    await page.goto(base);await page.locator('#create').click();await page.locator('#language').selectOption('en-IN');
+    await page.locator('#customEditor summary').click();await page.locator('#customType').selectOption('time');
+    await page.locator('#customText').fill('Your train leaves at 11:45 PM.');await page.locator('#customExpected').fill('late');
+    await page.locator('#addPrompt').click();await expect(page.locator('#message')).toContainText('11:45 PM or 23:45');
+    await page.locator('#customExpected').fill('11:45 PM');await page.locator('#addPrompt').click();
+    await expect(page.locator('#prompt mark')).toHaveText('11:45 PM');await expect(page.locator('#message')).toBeHidden();
+    await page.locator('#generate').click();await expect(page.locator('#asr')).toHaveText('23:45');
+    const opened=context.waitForEvent('page');await page.locator('#start').click();const listener=await opened;
+    await expect(listener.locator('#listenerTitle')).toHaveText('What detail did you hear?');
+    await listener.locator('audio').evaluate(a=>a.play());await expect(listener.locator('#amount')).toBeEnabled({timeout:15000});
+    await listener.locator('#amount').fill('23:45');await listener.locator('#submit').click();
+    await expect(page.locator('#outcome')).toHaveText('Values agree');await expect(page.locator('#human')).toHaveText('23:45');
+    const file=page.waitForEvent('download');await page.locator('#export').click();
+    const report=JSON.parse(readFileSync(await (await file).path(),'utf8'));
+    expect(report.transcriptValue).toBe('23:45');expect(report.reviews).toEqual(['23:45']);expect(report.currency).toBeUndefined();
+  });
+});
+test('shared summary is readable on a phone and its link can be revoked',async({page,context})=>{
+  await serve('15000',async base=>{
+    page.on('dialog',d=>d.accept());
+    const post=(action,data)=>page.request.post(base+'/api/bench/'+action,{headers:{origin:base},data});
+    const plan=await (await post('preview',{ids:['te-01'],profiles:['baseline'],repetitions:1,concurrency:1})).json();await post('start',{id:plan.id,confirm:true});
+    await expect.poll(async()=>(await (await page.request.get(base+'/api/bench')).json()).batches[0].state).toBe('finished');
+    await page.goto(base+'/insights');await expect(page.locator('#invitations')).toHaveText('No open links.');
+    await page.locator('#share').click();await expect(page.locator('#link')).toBeVisible();const link=await page.locator('#link').getAttribute('href');
+    const guest=await context.newPage();await guest.goto(link);
+    await expect(guest.locator('#title')).toHaveText('Benchmark report');
+    await expect(guest.getByRole('region',{name:'Languages'})).toContainText('Telugu');await expect(guest.getByRole('region',{name:'Languages'})).toContainText('0% (0/1)');
+    await expect(guest.locator('pre')).toHaveCount(0);
+    expect(await guest.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await guest.screenshot({path:test.info().outputPath('report.png'),fullPage:true});
+    await page.locator('#closeDialog').click();await expect(page.locator('#invitations')).toContainText('Benchmark summary');
+    await page.locator('#invitations button').click();await expect(page.locator('#invitations')).toHaveText('No open links.');
+    await guest.reload();await expect(guest.locator('#guide')).toContainText('unavailable');
+  });
+});
