@@ -47,3 +47,20 @@ test('shared summary is readable on a phone and its link can be revoked',async({
     await guest.reload();await expect(guest.locator('#guide')).toContainText('unavailable');
   });
 });
+test('listening session settles a finding from one link per listener',async({page,context})=>{
+  await serve('000001942',async base=>{
+    const post=(action,data)=>page.request.post(base+'/api/bench/'+action,{headers:{origin:base},data});
+    const plan=await (await post('preview',{ids:['te-b03'],profiles:['configured'],repetitions:2,concurrency:2})).json();await post('start',{id:plan.id,confirm:true});
+    await expect.poll(async()=>(await (await page.request.get(base+'/api/bench')).json()).batches[0].state).toBe('finished');
+    await page.goto(base+'/findings');await expect(page.locator('#cases h2')).toHaveText('1. Phone number: 1 digit missing');await expect(page.locator('.verdict')).toHaveText('Needs listeners');
+    for(let n=0;n<2;n++){
+      await page.locator('#session').click();await expect(page.locator('#link')).toBeVisible();const href=await page.locator('#link').getAttribute('href');
+      const guest=await context.newPage();await guest.goto(href);await expect(guest.locator('#title')).toHaveText('Clip 1 of 1');await expect(guest.locator('body')).not.toContainText('1942');
+      await guest.locator('audio').evaluate(a=>a.play());await expect(guest.locator('#submit')).toBeEnabled({timeout:15000});
+      await guest.locator('#answer').fill('00000 01942');await guest.locator('#submit').click();await expect(guest.locator('#title')).toHaveText('Thank you for listening');await guest.close();
+      await page.reload();
+    }
+    await expect(page.locator('.verdict')).toHaveText('Problem is in the transcription (2 listeners agree)');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  });
+});

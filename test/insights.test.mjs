@@ -6,6 +6,9 @@ import {benchmark} from '../bench-server.mjs';
 import {publicHandler} from '../portal.mjs';
 import {metrics,publicReport,csv,quantile} from '../public/metrics.mjs';
 import {settings} from '../server.mjs';
+import {findings,verdict,report} from '../public/findings-core.mjs';
+import {evaluate} from '../public/evaluate.mjs';
+import {library} from '../public/dataset.mjs';
 const config=settings({ENABLE_LIVE_API:'true',SARVAM_API_KEY:'mock'});
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function workspace(){
@@ -69,4 +72,49 @@ test('open invitations can be revoked and expired ones are deleted without losin
   assert.equal(w.catalog().invitations.length,1);
   t.mock.timers.enable({apis:['Date'],now:Date.now()+90000000});
   assert.equal(w.catalog().invitations.length,0);assert.equal(w.catalog().preferences.length,1);
+});
+const take=(id,profile,transcript,answers=[],extra={})=>{
+  const item=library.find(c=>c.id===id),responses=answers.map(([token,value])=>({token,value}));
+  return {id:id+profile+Math.random(),item,profile,state:'completed',transcript,responses,evaluation:evaluate(item,transcript,answers.map(a=>a[1])),...extra};
+};
+test('findings blame a side only when two different listeners agree',()=>{
+  const label=answers=>verdict([take('te-b03','configured','000001942',answers)]);
+  assert.equal(label([]).label,'Needs listeners');
+  assert.equal(label([['a','000001942']]).settled,false);
+  assert.equal(label([['a','000001942'],['b','000001942']]).side,'voice');
+  assert.deepEqual([label([['a','0000001942'],['b','0000001942']]).side,label([['a','0000001942'],['b','0000001942']]).settled],['transcription',true]);
+  assert.match(label([['a','0000001942'],['b','000001942']]).label,/disagree/);assert.match(label([['a',null]]).label,/unsure/);
+  const same=verdict([take('te-b03','configured','000001942',[['a','000001942']]),take('te-b03','configured','000001942',[['a','000001942']])]);
+  assert.equal(same.settled,false);
+  assert.match(verdict([take('te-b03','baseline','0000001942',[['a','000001942']])]).label,/heard something else/);
+});
+test('findings rank repeated problems, name the difference and export neutral evidence',()=>{
+  const warning={apiWarnings:['Audio could not be checked.']};
+  const rows=findings([take('te-b17','baseline','5000'),take('te-b17','configured','105000'),take('te-b03','configured','000001942',[],warning),take('te-b03','configured','000001942'),
+    take('te-b03','baseline','0000001942'),take('hi-b07','baseline','11:45 मिनट'),take('te-01','configured','1500')]);
+  assert.deepEqual(rows.map(r=>r.item.id),['te-b03','hi-b07','te-b17']);assert.equal(rows[0].title,'Phone number: 1 digit missing');assert.equal(rows[1].title,'Time: AM or PM lost');assert.equal(rows[2].title,'Similar amount: transcript says 5000');
+  assert.deepEqual(rows[0].voices.map(v=>[v.label,v.missed,v.takes]),[['Voice A',2,2],['Voice B',0,1]]);assert.equal(rows[0].voices[0].warnings[0].count,1);
+  const text=report(rows);assert.match(text,/Voice A: 2 of 2 transcripts differ\. Needs listeners\./);assert.match(text,/Service warning on 1 of 2/);assert.ok(!/configured|baseline/.test(text));
+  assert.deepEqual(findings([]),[]);
+});
+test('listening session gives each case once, in order, and records one anonymous listener',async()=>{
+  const spoken={'te-b03':'000001942','te-b17':'105000','te-01':'1500'};
+  const w=benchmark(config,async item=>({audio:'YXVkaW8=',transcript:spoken[item.id]}),{path:':memory:',env:{}});
+  try{
+    assert.throws(()=>w.invite({kind:'session',language:'te-IN'}),/No recordings/);
+    const p=w.preview({ids:Object.keys(spoken),profiles:['configured','baseline'],repetitions:2,concurrency:2}),b=w.start({id:p.id,confirm:true});
+    for(let i=0;i<200&&b.state!=='finished';i++)await delay(2);
+    const heardBy=[];
+    for(let n=0;n<2;n++){
+      const {token}=w.invite({kind:'session',language:'te-IN'}),row=w.catalog().invitations[0];
+      const items=row.ids.map(id=>b.tasks.find(t=>t.id===id));
+      assert.deepEqual(items.map(t=>t.item.id).sort(),Object.keys(spoken).sort());heardBy.push(items.find(t=>t.item.id==='te-b03').profile);
+      assert.deepEqual(Object.keys(w.sharing.read(token)).sort(),['index','kind','total','valueType']);
+      assert.throws(()=>w.sharing.audio(token,1));assert.throws(()=>w.sharing.answer(token,{index:1,value:'1'}));
+      for(let i=0;i<3;i++){assert.equal(w.sharing.read(token).index,i);assert.ok(w.sharing.audio(token,i));assert.equal(w.sharing.answer(token,{index:i,value:items[i].item.expected}).complete,i===2);assert.throws(()=>w.sharing.answer(token,{index:i,value:'1'}));}
+      assert.throws(()=>w.sharing.read(token));
+    }
+    assert.deepEqual(heardBy.sort(),['baseline','configured']);
+    assert.equal(b.tasks.flatMap(t=>t.responses).length,6);assert.equal(new Set(b.tasks.flatMap(t=>t.responses.map(r=>r.token))).size,2);assert.equal(w.catalog().preferences.length,0);
+  }finally{w.close();}
 });

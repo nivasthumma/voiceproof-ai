@@ -56,11 +56,11 @@ function feedback(){
 function report(){const id=$('scope').value;return publicReport(id?data.batches.find(b=>b.id===id).tasks:tasks);}
 function download(name,body,type){const a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(new Blob([body],{type}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
 async function invitations(){
-  const kinds={listen:'Listening review',pair:'Blind A/B',report:'Benchmark summary'},box=$('invitations');
+  const kinds={session:'Listening session',listen:'Listening review',pair:'Blind A/B',report:'Benchmark summary'},box=$('invitations');
   const {invitations:rows}=await api();box.replaceChildren();
   if(!rows.length)box.append(element('p','No open links.'));
   for(const r of rows){
-    const about=[kinds[r.kind],...r.ids.slice(0,1).map(id=>byId(id)?.item.id),'expires '+new Date(r.expires).toLocaleString()].filter(Boolean).join(' · ');
+    const about=[kinds[r.kind],...(r.kind==='session'?[r.done+' of '+r.ids.length+' answered']:r.ids.slice(0,1).map(id=>byId(id)?.item.id)),'expires '+new Date(r.expires).toLocaleString()].filter(Boolean).join(' · ');
     const line=element('p',about+' '),revoke=element('button','Revoke');revoke.setAttribute('aria-label','Revoke '+about);
     revoke.onclick=guard(async()=>{if(!confirm('Revoke this link? The recipient will no longer be able to open or answer it.'))return;try{await api('revoke',{id:r.id});}finally{await invitations();}});
     line.append(revoke);box.append(line);

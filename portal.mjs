@@ -31,7 +31,7 @@ export function publicHandler(service,{trustProxy=false}={}){
       if(!body||typeof body.token!=='string')return send(400,{error:'Invalid invitation.'});
       if(req.url==='/shared/open')return send(200,service().read(body.token));
       if(req.url==='/shared/audio'){
-        if(![0,1].includes(body.index))return send(400,{error:'Invalid recording.'});
+        if(!Number.isInteger(body.index)||body.index<0||body.index>9)return send(400,{error:'Invalid recording.'});
         return send(200,service().audio(body.token,body.index),'audio/wav');
       }
       return send(200,service().answer(body.token,body));

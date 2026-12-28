@@ -1,5 +1,6 @@
 import {randomBytes,randomInt,createHash} from 'node:crypto';
 import {publicReport} from './public/metrics.mjs';
+import {missed} from './public/findings-core.mjs';
 const hash=token=>createHash('sha256').update(token).digest('hex');
 const reject=()=>{throw Object.assign(Error('Link unavailable or already used.'),{status:404});};
 export function sharing(db,lookup,all,record){
@@ -13,8 +14,30 @@ export function sharing(db,lookup,all,record){
     if(!row||row.answer!==null)return reject();
     return JSON.parse(row.data);
   }
+  const shuffle=list=>{const a=[...list];for(let i=a.length-1;i>0;i--){const j=randomInt(i+1);[a[i],a[j]]=[a[j],a[i]];}return a;};
+  // One take per case, so a listener is never primed by hearing the same value twice.
+  function sessionIds(language){
+    const tasks=all().filter(t=>t.state==='completed'&&t.hasAudio&&t.evaluation&&t.item.language===language);
+    if(!tasks.length)throw Object.assign(Error('No recordings in this language yet.'),{status:400});
+    const waiting=new Map();
+    for(const r of db.prepare('SELECT data FROM invitations WHERE answer IS NULL').all()){const d=JSON.parse(r.data);if(d.kind==='session')for(const id of d.ids.slice(d.done))waiting.set(id,(waiting.get(id)||0)+1);}
+    const load=t=>t.responses.length+(waiting.get(t.id)||0),sum=rows=>rows.reduce((n,t)=>n+load(t),0);
+    const cases=new Map();for(const t of tasks){if(!cases.has(t.item.id))cases.set(t.item.id,[]);cases.get(t.item.id).push(t);}
+    // Balance voices first, then prefer takes whose transcript was wrong, then the least heard take.
+    const pick=rows=>{
+      const voices=shuffle(['configured','baseline'].map(p=>rows.filter(t=>t.profile===p)).filter(v=>v.length)).sort((a,b)=>sum(a)-sum(b));
+      return shuffle(voices[0]).sort((a,b)=>missed(b)-missed(a)||load(a)-load(b))[0].id;
+    };
+    const suspect=rows=>rows.some(t=>missed(t)||t.evaluation.votes.includes(false)),groups=shuffle(cases.values());
+    const suspects=groups.filter(suspect).sort((a,b)=>b.filter(missed).length-a.filter(missed).length).slice(0,5);
+    return shuffle([...suspects,...groups.filter(g=>!suspect(g)).slice(0,3)].map(pick));
+  }
   return {
-    invite({kind,ids=[]}){
+    invite({kind,ids=[],language}){
+      if(kind==='session'){
+        prune();const token=randomBytes(24).toString('hex');
+        db.prepare('INSERT INTO invitations VALUES(?,?,?,NULL)').run(hash(token),Date.now()+172800000,JSON.stringify({kind,ids:sessionIds(language),done:0}));return {token};
+      }
       if(!Array.isArray(ids)||!['listen','pair','report'].includes(kind)||ids.length!==({listen:1,pair:2,report:0})[kind])return reject();
       const tasks=ids.map(lookup);
       if(tasks.some(t=>!t?.hasAudio)||new Set(ids).size!==ids.length)return reject();
@@ -27,20 +50,32 @@ export function sharing(db,lookup,all,record){
     },
     pending(){
       prune();
-      return db.prepare('SELECT key,expires,data FROM invitations WHERE answer IS NULL ORDER BY expires').all().map(r=>{const {kind,ids}=JSON.parse(r.data);return {id:r.key,kind,ids,expires:r.expires};});
+      return db.prepare('SELECT key,expires,data FROM invitations WHERE answer IS NULL ORDER BY expires').all().map(r=>{const {kind,ids,done}=JSON.parse(r.data);return {id:r.key,kind,ids,done,expires:r.expires};});
     },
     revoke({id}){
       if(typeof id!=='string'||!db.prepare('DELETE FROM invitations WHERE key=? AND answer IS NULL').run(id).changes)throw Object.assign(Error('This link was already used, expired or revoked.'),{status:404});
       return {revoked:true};
     },
-    read(token){const {kind,report}=load(token);return {kind,report};},
-    audio(token,index){const {ids}=load(token);if(!ids[index])return reject();return db.prepare('SELECT data FROM clips WHERE id=?').get(ids[index])?.data;},
-    answer(token,{value,rating,replays,durationMs}){
-      const {kind,ids}=load(token);
-      if(kind==='report'||kind==='pair'&&!['A','B','equal','neither'].includes(value)||kind==='listen'&&value!==null&&(typeof value!=='string'||!value.trim()||value.length>150))return reject();
+    read(token){const {kind,report,ids,done}=load(token);
+      if(kind==='session')return {kind,total:ids.length,index:done,valueType:lookup(ids[done])?.item.valueType};
+      return {kind,report};},
+    audio(token,index){const {kind,ids,done}=load(token);if(!ids[index]||kind==='session'&&index!==done)return reject();return db.prepare('SELECT data FROM clips WHERE id=?').get(ids[index])?.data;},
+    answer(token,{value,rating,replays,durationMs,index}){
+      const payload=load(token),{kind,ids}=payload;
+      if(kind==='session'&&index!==payload.done)return reject();
+      if(kind==='report'||kind==='pair'&&!['A','B','equal','neither'].includes(value)||['listen','session'].includes(kind)&&value!==null&&(typeof value!=='string'||!value.trim()||value.length>150))return reject();
       if(rating!=null&&(!Number.isInteger(rating)||rating<1||rating>5))return reject();
       const answer={value:kind==='pair'&&['A','B'].includes(value)?ids[value==='A'?0:1]:value,rating:rating??null,
         replays:Number.isSafeInteger(replays)&&replays>=0?replays:null,durationMs:Number.isSafeInteger(durationMs)&&durationMs>=0?durationMs:null};
+      if(kind==='session'){
+        const next=payload.done+1,complete=next===ids.length;
+        db.exec('BEGIN IMMEDIATE');
+        try{
+          db.prepare('UPDATE invitations SET data=?,answer=? WHERE key=?').run(JSON.stringify({...payload,done:next}),complete?JSON.stringify({complete}):null,hash(token));
+          record(ids[payload.done],answer,hash(token));db.exec('COMMIT');
+        }catch(e){db.exec('ROLLBACK');throw e;}
+        return {saved:true,complete};
+      }
       db.exec('BEGIN IMMEDIATE');
       try{
         const r=db.prepare('UPDATE invitations SET answer=? WHERE key=? AND answer IS NULL').run(JSON.stringify(answer),hash(token));

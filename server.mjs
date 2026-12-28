@@ -9,8 +9,9 @@ const files = new Map([
   ['/', ['index.html', 'text/html']], ['/style.css', ['style.css', 'text/css']],
   ['/listen', ['listen.html', 'text/html']], ['/practice.wav', ['practice.wav', 'audio/wav']],
   ['/insights',['insights.html','text/html']],
+  ['/findings',['findings.html','text/html']],
   ['/benchmarks',['bench.html','text/html']],
-  ...['insights','metrics','bench', 'dataset', 'evaluate', 'spoken','app', 'cases', 'score', 'listener', 'archive'].map(name => ['/' + name + '.mjs', [name + '.mjs', 'text/javascript']])
+  ...['findings','findings-core','insights','metrics','bench', 'dataset', 'evaluate', 'spoken','app', 'cases', 'score', 'listener', 'archive'].map(name => ['/' + name + '.mjs', [name + '.mjs', 'text/javascript']])
 ]);
 const local = '127.0.0.1';
 const api = 'https://api.sarvam.ai/';

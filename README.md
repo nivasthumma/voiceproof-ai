@@ -174,6 +174,10 @@ The server stores benchmark data, including WAVs, in the ignored `local/benchmar
 
 Identifiers are digit strings, including leading zeros. Decimal comparisons use strings and exact decimal shifts for supported metric units. Slash dates with interchangeable day and month remain ambiguous unless the prompt declares DD/MM/YYYY. English spoken digits are supported. Amounts, decimals and percentages written as words, and dates with a month name, are read in English, Hindi and Telugu. These word lists await native review. Phrases such as साढ़े or million stay unscored. Stored results are rescored from their raw transcripts when the server starts. Names are located in a transcript by the words around them in the prompt. Names that cannot be located, transliterated names, regional variations and unsupported expressions may require manual review. A disagreement is a lead to investigate, and a reviewer annotation records a human judgment.
 
+## Findings: voice or transcript?
+
+Open **Findings** from the home screen. Each finding compares fresh takes of one prompt in both voices, shows how often the transcript differed, and lists any warning the speech service returned. Create a **listening session** to give one person a short blind test from a single link. It mixes suspected problems with clips that looked fine, and never repeats a case. Two listeners must agree before a finding blames the voice or the transcription.
+
 ## Evaluation dashboard and public demo
 
 ![VoiceProof dashboard before its first benchmark](docs/dashboard.png)
