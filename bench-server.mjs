@@ -8,7 +8,7 @@ import {evaluate,normalize} from './public/evaluate.mjs';
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const bounded=(value,max)=>Number.isInteger(value)&&value>=1&&value<=max;
 const configuredLimit=(value,fallback,cap)=>bounded(Number(value),cap)?Number(value):fallback;
-export function benchmark(config,perform,{path,env=process.env}={}){
+export function benchmark(config,perform,{path,env=process.env,relisten}={}){
   if(!path){mkdirSync(new URL('./local/',import.meta.url),{recursive:true});path=new URL('./local/benchmark.sqlite',import.meta.url);}
   const db=new DatabaseSync(path);
   db.exec(`PRAGMA journal_mode=WAL;
@@ -59,6 +59,7 @@ export function benchmark(config,perform,{path,env=process.env}={}){
   for(const b of batches.values()){
     let changed=false;
     for(const t of b.tasks)if(t.evaluation){
+      if(t.second){const again=evaluate(t.item,t.second.verbatim);if(again.matched!==t.second.matched||again.machine.value!==t.second.value){Object.assign(t.second,{matched:again.matched,value:again.machine.value});changed=true;}}
       const next=evaluate(t.item,t.transcript,t.responses.map(r=>r.value));
       if(JSON.stringify(next)!==JSON.stringify(t.evaluation)){t.evaluation=next;changed=true;}
     }
@@ -113,6 +114,7 @@ export function benchmark(config,perform,{path,env=process.env}={}){
       workers.delete(b.id);save(b);
     }
   }
+  let checking=false;
   const get=id=>batches.get(id)||fail('Unknown batch.',404);
   return {
     sharing:invitations,
@@ -191,6 +193,27 @@ export function benchmark(config,perform,{path,env=process.env}={}){
       }else if(action==='annotate'&&['Unreviewed','Reproduced','Pending investigation','Human verified','Dismissed'].includes(value))t.annotations.push({value,date:new Date().toISOString()});
       else fail('Invalid evidence update.');
       save(b);return t;
+    },
+    async recheck({caseId,confirm}){
+      if(!config.live||!config.key||!relisten)fail('Live requests are disabled.',403);
+      if(confirm!==true||typeof caseId!=='string')fail('Confirm the check first.');
+      if(checking||workers.size)fail('Wait for the current work to finish.',409);
+      const queue=[...batches.values()].flatMap(b=>b.tasks.filter(t=>t.item.id===caseId&&t.state==='completed'&&t.hasAudio&&!t.second).map(t=>[b,t])).slice(0,maxSize);
+      if(!queue.length)fail('Every take of this case is already checked.');
+      checking=true;let checked=0,failed=0,stopped;
+      try{
+        for(const [b,t] of queue){
+          // Stop on the first problem so a limit or outage cannot burn through the remaining takes.
+          try{this.reserveLab();}catch(e){stopped=e.status?e.message:'Local storage unavailable.';break;}
+          const clip=db.prepare('SELECT data FROM clips WHERE id=?').get(t.id)?.data;
+          const result=clip?await relisten(t.item,clip):{error:'Recording unavailable.'};
+          if(result.error){failed++;stopped=result.error;break;}
+          if(batches.get(b.id)!==b)continue;
+          const again=evaluate(t.item,result.verbatim);
+          t.second={verbatim:result.verbatim,prism:result.prism,matched:again.matched,value:again.machine.value,date:new Date().toISOString()};save(b);checked++;
+        }
+      }finally{checking=false;}
+      return {checked,failed,stopped};
     },
     clip(id){return db.prepare('SELECT data FROM clips WHERE id=?').get(id)?.data;}
   };

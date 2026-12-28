@@ -22,6 +22,15 @@ function difference(expected,heard,type){
   if(/^\d\d:\d\d$/.test(expected)&&/^\d\d:\d\d$/.test(heard)&&expected.slice(3)===heard.slice(3)&&Math.abs(parseInt(expected)-parseInt(heard))===12)return 'AM or PM lost';
   return 'transcript says '+heard;
 }
+function second(takes){
+  const done=takes.filter(t=>t.second);if(!done.length)return null;
+  const wrong=done.filter(t=>t.second.matched===false),scored=done.filter(t=>t.second.matched!==null&&t.second.matched!==undefined);
+  return {checked:done.length,scored:scored.length,missed:wrong.length,heard:tally(done.map(t=>t.second.value)),
+    // Takes where exact comparison found a change but the language model judged the value unchanged.
+    overlooked:wrong.filter(t=>t.second.prism>=.5).length};
+}
+export const secondText=s=>'Word-for-word check: '+(s.scored?s.missed+' of '+s.scored+' differ':'needs a reader')+' ('+s.heard.map(h=>(h.value??'not scored')+' ×'+h.count).join(', ')+').'+
+  (s.overlooked?' Sarvam Prism judged the value unchanged in '+s.overlooked+' of those '+s.missed+'.':'');
 const names={phone:'Phone number',code:'Code',similar:'Similar amount',currency:'Amount',mixed:'Amount'};
 export function findings(tasks){
   const cases=new Map();
@@ -37,7 +46,8 @@ export function findings(tasks){
       return {label:profile==='configured'?'Voice A':'Voice B',takes:takes.length,missed:takes.filter(missed).length,verdict:verdict(takes),
         heard:tally(takes.map(t=>t.evaluation.machine.value)),answers:tally(takes.flatMap(t=>t.responses.map(r=>r.value))),
         warnings:tally(takes.flatMap(t=>[...new Set(t.apiWarnings||[])])).map(w=>({text:w.value,count:w.count})),
-        clips:takes.map(t=>({id:t.id,transcript:t.transcript}))};
+        second:second(takes),
+        clips:takes.map(t=>({id:t.id,transcript:t.transcript,verbatim:t.second?.verbatim}))};
     }).filter(Boolean);
     const wrong=tally(all.filter(missed).map(t=>t.evaluation.machine.value))[0];
     rows.push({item,voices,misses:all.filter(missed).length,takes:all.length,
@@ -50,6 +60,7 @@ export function report(rows){
   return ['# VoiceProof AI findings','','Each take is a fresh generation of the same prompt. A verdict needs two independent blind listeners. A transcript difference alone does not show that the voice is wrong.',
     ...rows.flatMap((r,i)=>['','## '+(i+1)+'. '+r.title,'','- Language: '+r.item.language,'- Prompt: '+line(r.item.text),'- Expected: '+line(r.item.expected),
       ...r.voices.flatMap(v=>['- '+v.label+': '+v.missed+' of '+v.takes+' transcripts differ. '+v.verdict.label+'.','  - Transcripts: '+v.heard.map(h=>(h.value??'not scored')+' ×'+h.count).join(', '),
+        ...(v.second?['  - '+secondText(v.second)]:[]),
         '  - Listeners: '+(v.answers.map(a=>line(a.value??'couldn’t tell')+' ×'+a.count).join(', ')||'none yet'),...v.warnings.map(w=>'  - Service warning on '+w.count+' of '+v.takes+' takes: '+line(w.text)),
         '  - Evidence: '+v.clips.map(c=>c.id.slice(0,8)).join(', ')])])].join('\n').replace(/\.\.$/gm,'.')+'\n';
 }

@@ -80,9 +80,34 @@ export async function run(item, config, request = fetch, signal) {
   output.sttMs=Math.round(performance.now()-middle);
   return output;
 }
+// Transcribe a stored clip word for word, then ask Prism whether the critical value survived.
+export async function relisten(item, bytes, config, request = fetch) {
+  const headers = {'api-subscription-key':config.key};
+  async function call(route, options) {
+    const response = await request(api + route, {method:'POST', redirect:'error', signal:AbortSignal.timeout(45000), ...options});
+    if (!response.ok) throw Object.assign(new Error('Service unavailable'), {status:response.status});
+    return response.json();
+  }
+  try {
+    const form = new FormData();
+    form.set('file', new Blob([bytes], {type:'audio/wav'}), 'sample.wav');
+    for (const [name, value] of Object.entries({model:'saaras:v4', mode:'verbatim', language_code:item.language})) form.set(name, value);
+    const verbatim = (await call('speech-to-text', {headers, body:form})).transcript?.trim();
+    if (!verbatim) return {error:'No word-for-word transcript returned.'};
+    let prism = null;
+    try {
+      const result = await call('v2/systemone', {headers:{...headers, 'Content-Type':'application/json'}, body:JSON.stringify({model:'sarvam-prism',
+        state:{written_prompt:item.text, word_for_word_transcript:verbatim}, questions:{same:{type:'noul',
+          instructions:'Does the transcript state exactly the same critical value as the written prompt, with nothing missing, added or changed? Numbers may be written as words or digits.'}}})});
+      const p = result.answers?.same?.noul;
+      if (p >= 0 && p <= 1) prism = p;
+    } catch {}
+    return {verbatim, prism};
+  } catch (err) { return {error:'Word-for-word check failed. ' + failure(err.status)}; }
+}
 export function makeServer(config, request = fetch, benchOptions) {
   let workspace=benchOptions?.workspace;
-  const bench=()=>workspace ??= benchmark(config,(item,cfg,signal)=>run(item,cfg,request,signal),benchOptions);
+  const bench=()=>workspace ??= benchmark(config,(item,cfg,signal)=>run(item,cfg,request,signal),{relisten:(item,bytes)=>relisten(item,bytes,config,request),...benchOptions});
   const portal=publicHandler(()=>bench().sharing);
   let running = false;
   return createServer(async (req, res) => {
@@ -115,7 +140,7 @@ export function makeServer(config, request = fetch, benchOptions) {
       if (req.method==='POST' && req.url.startsWith('/api/bench/')) {
         if (req.headers.origin!=='http://'+host || req.headers['content-type']!=='application/json') return send(403,{error:'Use the local app.'});
         const action=req.url.slice(11);
-        if (!['import','preview','start','control','evidence','invite','revoke','reconcile','purge'].includes(action)) return send(404,{error:'Unknown action.'});
+        if (!['import','preview','start','control','evidence','recheck','invite','revoke','reconcile','purge'].includes(action)) return send(404,{error:'Unknown action.'});
         const parts=[]; let length=0;
         for await (const part of req) {
           length+=part.length;
@@ -125,7 +150,7 @@ export function makeServer(config, request = fetch, benchOptions) {
         let body;
         try { body=JSON.parse(Buffer.concat(parts)); } catch { return send(400,{error:'Invalid JSON.'}); }
         if(!body || typeof body!=='object'||Array.isArray(body))return send(400,{error:'Expected an object.'});
-        try { return send(200,bench()[action](body)); }
+        try { return send(200,await bench()[action](body)); }
         catch(e){return send(e.status||500,{error:e.status?e.message:'Benchmark storage unavailable.'});}
       }
       if(req.method==='POST' && req.url.startsWith('/api/transcribe?')){
@@ -184,7 +209,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   if (existsSync(env)) process.loadEnvFile(env);
   const config = settings(process.env);
   const publicMode=process.env.PUBLIC_DEMO==='true';
-  const workspace=publicMode ? benchmark(config,(item,cfg,signal)=>run(item,cfg,fetch,signal)) : undefined;
+  const workspace=publicMode ? benchmark(config,(item,cfg,signal)=>run(item,cfg,fetch,signal),{relisten:(item,bytes)=>relisten(item,bytes,config)}) : undefined;
   const server=makeServer(config,fetch,{workspace});
   server.once('error',()=>{console.error('Could not bind the local port. Check PORT and restart.');process.exitCode=1;});
   server.listen(Number(process.env.PORT||3000),local,()=>{

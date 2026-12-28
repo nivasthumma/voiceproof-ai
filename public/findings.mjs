@@ -1,4 +1,4 @@
-import {findings,report} from './findings-core.mjs';
+import {findings,report,secondText} from './findings-core.mjs';
 const $=id=>document.getElementById(id),element=(tag,text='')=>Object.assign(document.createElement(tag),{textContent:text});
 const language=code=>new Intl.DisplayNames('en',{type:'language'}).of(code.split('-')[0]);
 const guard=fn=>async()=>{$('message').textContent='';try{await fn();}catch(e){$('message').textContent=e.message;}};
@@ -12,10 +12,11 @@ function voice(v){
   box.append(element('h3',v.label),element('p',v.missed+' of '+v.takes+' transcripts differ from the prompt'));
   const verdict=element('p',v.verdict.label);verdict.className='verdict '+v.verdict.level;box.append(verdict);
   box.append(element('p','Transcripts: '+v.heard.map(h=>(h.value??'not scored')+' ×'+h.count).join(', ')));
+  if(v.second)box.append(element('p',secondText(v.second)));
   box.append(element('p',v.answers.length?'Listeners: '+v.answers.map(a=>(a.value??'couldn’t tell')+' ×'+a.count).join(', '):'No listener answers yet.'));
   for(const w of v.warnings)box.append(element('p','Service warning on '+w.count+' of '+v.takes+' takes: '+w.text));
   const clips=element('details');clips.append(element('summary','Play '+v.clips.length+(v.clips.length===1?' take':' takes')));
-  v.clips.forEach((c,i)=>{const audio=element('audio');audio.controls=true;audio.preload='none';audio.src='/api/clip/'+c.id;audio.setAttribute('aria-label',v.label+' take '+(i+1));clips.append(element('p','Take '+(i+1)+' · '+(c.transcript||'No transcript')),audio);});
+  v.clips.forEach((c,i)=>{const audio=element('audio');audio.controls=true;audio.preload='none';audio.src='/api/clip/'+c.id;audio.setAttribute('aria-label',v.label+' take '+(i+1));clips.append(element('p','Take '+(i+1)+' · '+(c.transcript||'No transcript')),...(c.verbatim?[element('p','Word for word: '+c.verbatim)]:[]),audio);});
   box.append(clips);return box;
 }
 async function load(){
@@ -24,7 +25,19 @@ async function load(){
   $('summary').textContent=tested?rows.length+' of '+tested+' tested cases need a closer look. Listeners have settled '+settled+'.':'No results yet. Run a benchmark first.';
   $('cases').replaceChildren(...rows.map((r,i)=>{
     const s=element('section');s.append(element('p',language(r.item.language)+' · '+r.item.category),element('h2',(i+1)+'. '+r.title),element('p',r.item.text),element('p','Expected: '+r.item.expected));
-    s.firstChild.className='eyebrow';const grid=element('div');grid.className='panels';grid.append(...r.voices.map(voice));s.append(grid);return s;
+    s.firstChild.className='eyebrow';const grid=element('div');grid.className='panels';grid.append(...r.voices.map(voice));s.append(grid);
+    const left=r.voices.reduce((n,v)=>n+v.takes-(v.second?.checked||0),0);
+    if(left&&data.live){
+      const check=element('button','Check '+left+(left===1?' take':' takes')+' word for word');
+      check.onclick=guard(async()=>{
+        if(!confirm('Send '+left+' recordings to Sarvam? Each uses one transcription and one Prism request.'))return;
+        check.disabled=true;check.textContent='Checking…';
+        const result=await api('recheck',{caseId:r.item.id,confirm:true}).finally(load);
+        $('message').textContent=result.checked+' takes checked.'+(result.stopped?' Stopped: '+result.stopped:'');
+      });
+      s.append(check);
+    }
+    return s;
   }));
   const codes=[...new Set(tasks.filter(t=>t.hasAudio).map(t=>t.item.language))].sort(),selected=$('language').value;
   $('language').replaceChildren(...codes.map(c=>new Option(language(c),c)));if(codes.includes(selected))$('language').value=selected;

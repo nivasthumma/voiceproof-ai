@@ -58,9 +58,20 @@ function amount(tokens){
   const fraction=digits.map(t=>t.n).join('').replace(/0+$/,'');
   return n+(fraction?'.'+fraction:'');
 }
+// Telugu often joins a number to its scale, as in "aiduvelu". Split those, and refuse a number whose joined part is unknown.
+const scales=[...lexicon].filter(([w,t])=>(t.scale||t.hundred)&&/\p{Script=Telugu}/u.test(w)).map(([w])=>w).sort((a,b)=>b.length-a.length);
+function split(word){
+  if(lexicon.has(word))return [word];
+  const scale=scales.find(s=>word.endsWith(s));
+  if(!scale)return [word];
+  const head=word.slice(0,-scale.length);
+  return lexicon.has(head)?[head,scale]:null;
+}
 // Returns {value} for exactly one number phrase, {many:true} for several, or null.
 export function spokenNumber(text,type){
-  const words=(text.match(/[\p{L}\p{M}\u200c\u200d]+/gu)||[]).map(key);
+  const parts=(text.match(/[\p{L}\p{M}\u200c\u200d]+/gu)||[]).map(w=>split(key(w)));
+  if(parts.includes(null))return null;
+  const words=parts.flat();
   if(words.some(w=>unsafe.has(w)))return null;
   const runs=[];
   for(let i=0;i<words.length;i++){
@@ -83,6 +94,15 @@ export function spokenNumber(text,type){
   if(a.tokens.length<2&&words.length>1&&!unit.has(words[a.end])&&!unit.has(words[a.start-1]))return null;
   const value=amount(a.tokens);
   return value===null?null:{value};
+}
+export const spokenDigit=word=>{const n=lexicon.get(key(word))?.n;return n<=9?n:-1;};
+// Hindi clock wording. Words for a part of the day can imply AM or PM, so those stay unscored.
+export function spokenTime(text){
+  const words=(text.match(/[\p{L}\p{M}\u200c\u200d]+/gu)||[]).map(key),at=words.findIndex(w=>w==='बजकर'||w==='बजे');
+  if(at<1||words.filter(w=>w==='बजकर'||w==='बजे').length!==1||words.some(w=>/^(सुबह|सवेरे|दोपहर|शाम|रात|आधी|साढे|सवा|पौने|डेढ|ढाई|एएम|पीएम|am|pm)$/.test(w)))return null;
+  const hour=lexicon.get(words[at-1])?.n;let minute=0;
+  if(words[at]==='बजकर'){minute=lexicon.get(words[at+1])?.n;if(words[at+2]!=='मिनट')return null;}
+  return hour>=0&&hour<=23&&minute>=0&&minute<=59?String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0'):null;
 }
 // Day, month name and four-digit year in either usual order.
 export function spokenDate(text){

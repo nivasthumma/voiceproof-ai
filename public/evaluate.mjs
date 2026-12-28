@@ -1,4 +1,4 @@
-import {spokenNumber,spokenDate} from './spoken.mjs';
+import {spokenNumber,spokenDate,spokenDigit,spokenTime} from './spoken.mjs';
 const zeroes=[0x966,0x9e6,0xa66,0xae6,0xb66,0xbe6,0xc66,0xce6,0xd66];
 const english='zero one two three four five six seven eight nine'.split(' ');
 const units={kilograms:['kg',3],kilogram:['kg',3],kg:['kg',3],grams:['kg',0],g:['kg',0],
@@ -30,7 +30,7 @@ export function normalize(input,type,{dayFirst=false}={}){
     let out='',repeat=1,ended=false;
     for(const word of tokens){
       if(word==='double'||word==='triple'){if(repeat!==1||ended)return unknown;repeat=word==='double'?2:3;continue;}
-      const digit=english.indexOf(word),part=digit>=0?String(digit):/^\d+$/.test(word)?word:null;
+      const digit=Math.max(english.indexOf(word),spokenDigit(word)),part=digit>=0?String(digit):/^\d+$/.test(word)?word:null;
       if(part!==null){if(ended||repeat>1&&part.length!==1)return ambiguous;out+=part.repeat(repeat);repeat=1;}
       else {if(repeat!==1)return unknown;if(out)ended=true;}
     }
@@ -49,6 +49,7 @@ export function normalize(input,type,{dayFirst=false}={}){
     return ok(date.toISOString().slice(0,10));
   }
   if(type==='time'){
+    if(!numbers.length){const spoken=spokenTime(s);return spoken?ok(spoken):unknown;}
     const m=s.match(/\b(\d{1,2}):(\d{2})\s*([ap]\.?m\.?)?/i);
     if(!m||numbers.length!==2||+m[2]>59||+m[1]>(m[3]?12:23)||m[3]&&+m[1]===0)return unknown;
     const h=m[3]?+m[1]%12+(m[3][0]==='p'?12:0):+m[1];
