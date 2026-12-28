@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>VoiceProof AI · Listening lab</title>
+  <title>VoiceProof AI · Check what your voice bot says</title>
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.mjs"></script>
 </head>
@@ -13,18 +13,20 @@
   <div class="lamp" id="lamp">Local session</div>
 </div></header>
 <main class="wrap" id="home">
-  <section class="welcome">
-    <p class="eyebrow">VoiceProof listening lab</p>
-    <h1>Can you hear the right amount?</h1>
-    <p>Compare what a voice says, what a transcript records, and what a person hears.</p>
-    <button class="primary" id="practice">Try a listening test</button>
-    <small>English practice recording · no API credits</small>
-    <button id="create">Create a speech test</button>
-    <a class="benchLink" href="/findings">Findings: voice or transcript? →</a>
-    <a class="benchLink" href="/insights">Evaluation dashboard and reports →</a>
-    <a class="benchLink" href="/benchmarks">Open benchmark workspace →</a>
-    <button id="explore">Explore benchmark results</button>
+  <section class="hero">
+    <p class="eyebrow">For teams building voice bots in Indian languages</p>
+    <h1>Check that your voice bot says the right number before your customer hears it.</h1>
+    <p>One missing zero can change an account number. VoiceProof finds the mistake, proves it, and gives you safer wording.</p>
+    <a class="cta" href="/check">Check my message</a>
+    <button id="practice" class="link">Try a listening test</button>
   </section>
+  <div class="steps">
+    <section><h2>1. Find it</h2><p>Paste your message. Every amount, code, date and time is generated three times and checked digit by digit.</p></section>
+    <section><h2>2. Prove it</h2><p>Hear every take. Blind listeners decide whether the voice or the transcript was wrong.</p></section>
+    <section><h2>3. Fix it</h2><p>Copy safer wording and test it with fresh takes before you ship.</p></section>
+  </div>
+  <section class="proof"><p class="eyebrow">What we found</p><h2>Six zeros went in. Five came back.</h2><p>In Telugu, an early-access voice came back one zero short in 6 of 6 clips with five or more zeros in a row. Writing the digits in pairs, with commas, came back correct in 3 of 3 for one of those numbers. These results come from speech recognition. Listener checks are still open.</p><a href="/findings">See the findings on this device →</a></section>
+  <details class="more"><summary>More tools</summary><p><a href="/insights">Evaluation dashboard and reports</a> · <a href="/benchmarks">Benchmark workspace</a></p><button id="create">Open the Speech Lab</button><button id="explore">Saved Speech Lab reports</button></details>
 </main>
 <main class="wrap" id="lab" hidden>
   <button class="link" id="homeLink">Back to overview</button>

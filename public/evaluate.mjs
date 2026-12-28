@@ -1,4 +1,5 @@
 import {spokenNumber,spokenDate,spokenDigit,spokenTime,dayHour} from './spoken.mjs';
+import {evaluateMessage} from './message.mjs';
 const zeroes=[0x966,0x9e6,0xa66,0xae6,0xb66,0xbe6,0xc66,0xce6,0xd66];
 const english='zero one two three four five six seven eight nine'.split(' ');
 const units={kilograms:['kg',3],kilogram:['kg',3],kg:['kg',3],grams:['kg',0],g:['kg',0],
@@ -101,6 +102,7 @@ function spokenName(item,transcript,accepted){
   return ok(accepted.find(v=>words(v).join(' ')===value)??value);
 }
 export function evaluate(item,transcript,listeners=[]){
+  if(item.details)return evaluateMessage(item,transcript,listeners);
   const expected=normalize(item.expected,item.valueType);
   const accepted=[item.expected,...item.acceptedVariants].map(v=>normalize(v,item.valueType)).filter(x=>x.state==='ok').map(x=>x.value);
   // The prompt can declare its date order, which resolves otherwise ambiguous slash dates.

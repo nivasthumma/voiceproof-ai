@@ -5,6 +5,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {library,importCases} from './public/dataset.mjs';
 import {evaluate,normalize} from './public/evaluate.mjs';
 import {suggestFix,fixId} from './public/fixes.mjs';
+import {detect} from './public/message.mjs';
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const bounded=(value,max)=>Number.isInteger(value)&&value>=1&&value<=max;
@@ -115,6 +116,7 @@ export function benchmark(config,perform,{path,env=process.env,relisten}={}){
       workers.delete(b.id);save(b);
     }
   }
+  function remember(row){db.prepare('INSERT INTO imports VALUES (?,?)').run(row.id,JSON.stringify(row));cases.push(row);}
   let checking=false;
   const get=id=>batches.get(id)||fail('Unknown batch.',404);
   return {
@@ -123,7 +125,17 @@ export function benchmark(config,perform,{path,env=process.env,relisten}={}){
     revoke(body){return invitations.revoke(body);},
     publish(body){return invitations.publish(body);},
     unpublish(body){return invitations.unpublish(body);},
-    testFix({caseId,confirm}){
+    checkMessage({text,language,profile='configured',confirm}){
+      if(!config.live||!config.key)fail('Live requests are disabled.',403);
+      if(confirm!==true)fail('Confirm the check first.');
+      if(typeof text!=='string'||!text.trim()||text.length>500||!library.some(c=>c.language===language))fail('Enter a message of up to 500 characters and choose a language.');
+      text=text.trim();const details=detect(text);
+      if(!details.length)fail('No amount, number, date or time was found in this message.');
+      const id='msg-'+createHash('sha256').update(language+'|'+text).digest('hex').slice(0,12);
+      if(!cases.some(c=>c.id===id))remember({id,language,label:library.find(c=>c.language===language).label,text,expected:details.map(d=>d.value).join(' · '),details,category:'message',valueType:'message',acceptedVariants:[],scriptType:'mixed',difficulty:'moderate',risk:'high',datasetVersion:'message',validation:'User provided'});
+      return this.start({id:this.preview({ids:[id],profiles:[profile],repetitions:3,concurrency:1}).id,confirm});
+    },
+    testFix({caseId,confirm,profile='configured'}){
       if(!config.live||!config.key)fail('Live requests are disabled.',403);
       if(confirm!==true)fail('Confirm the test first.');
       const item=cases.find(c=>c.id===caseId),fix=item&&suggestFix(item);
@@ -132,8 +144,9 @@ export function benchmark(config,perform,{path,env=process.env,relisten}={}){
       const known=cases.find(c=>c.language===item.language&&c.text===fix.text);
       let id=known?.id??fixId(item.id);
       for(let n=2;!known&&cases.some(c=>c.id===id);n++)id=fixId(item.id+'-'+n);
-      if(!known)this.import({format:'json',text:JSON.stringify([{...item,id,text:fix.text,validation:'Suggested fix, requires native-speaker validation'}])});
-      return this.start({id:this.preview({ids:[id],profiles:['configured'],repetitions:3,concurrency:1}).id,confirm});
+      if(!known&&item.details)remember({...item,id,text:fix.text});
+      else if(!known)this.import({format:'json',text:JSON.stringify([{...item,id,text:fix.text,validation:'Suggested fix, requires native-speaker validation'}])});
+      return this.start({id:this.preview({ids:[id],profiles:[profile],repetitions:3,concurrency:1}).id,confirm});
     },
     reserveLab(){
       const credits=admit(1);

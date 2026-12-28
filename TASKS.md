@@ -35,6 +35,8 @@
 - Open invitations can be listed and revoked individually. Expired invitations are deleted.
 - Shared summaries open as a readable report.
 - Custom Speech Lab prompts support every benchmark value type.
+- Check my message tests every amount, number, date and time in a pasted message and offers safer wording.
+- Findings, listening sessions, word-for-word checks, tested fixes and a public challenge page.
 
 ## Remaining product scope
 

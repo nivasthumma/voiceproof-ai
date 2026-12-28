@@ -1,7 +1,7 @@
 import {ratio} from './metrics.mjs';
 import {startChallenges} from './challenge.mjs';
 const $=id=>document.getElementById(id),token=location.hash.slice(1),practice=location.pathname!=='/shared/view';
-const questions={digits:'Type every digit you heard, in order.',currency:'Type the amount you heard.',time:'Type the time exactly as you heard it.',date:'Type the date you heard, using the month’s name.',name:'Type the name you heard.',measure:'Type the amount and the unit you heard.',percent:'Type the percentage you heard.',decimal:'Type the number you heard.'};
+const questions={message:'Type every amount, number, date and time you heard.',digits:'Type every digit you heard, in order.',currency:'Type the amount you heard.',time:'Type the time exactly as you heard it.',date:'Type the date you heard, using the month’s name.',name:'Type the name you heard.',measure:'Type the amount and the unit you heard.',percent:'Type the percentage you heard.',decimal:'Type the number you heard.'};
 let kind='listen',index,plays=0,busy=false,started=Date.now();
 window.addEventListener('hashchange',()=>location.reload());
 async function post(route,extra={}){

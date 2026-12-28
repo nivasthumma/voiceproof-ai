@@ -36,7 +36,7 @@ const score=takes=>({takes:takes.length,correct:takes.filter(t=>final(t)===true)
 export const fixText=f=>!f.takes?'Not tested yet.':f.correct+' of '+f.takes+' fresh takes came back correct.'+(f.takes-f.correct-f.wrong?' '+(f.takes-f.correct-f.wrong)+' could not be scored.':'');
 export const secondText=s=>'Word-for-word check: '+(s.scored?s.missed+' of '+s.scored+' differ':'needs a reader')+' ('+s.heard.map(h=>(h.value??'not scored')+' ×'+h.count).join(', ')+').'+
   (s.overlooked?' Sarvam Prism judged the value unchanged in '+s.overlooked+' of those '+s.missed+'.':'');
-const names={phone:'Phone number',code:'Code',similar:'Similar amount',currency:'Amount',mixed:'Amount'};
+const names={message:'Message',phone:'Phone number',code:'Code',similar:'Similar amount',currency:'Amount',mixed:'Amount'};
 export function findings(tasks){
   const cases=new Map();
   for(const t of tasks){
@@ -61,7 +61,7 @@ export function findings(tasks){
     if(fix){const tried=[...cases.values()].flat().filter(t=>t.item.language===item.language&&t.item.text===fix.text&&t.profile==='configured');const others=[...cases.values()].filter(a=>a[0].item.id.endsWith('-fix')&&a[0].item.language===item.language&&a[0].item.valueType===item.valueType&&a[0].item.expected===item.expected&&a[0].item.text!==fix.text);
       Object.assign(fix,score(tried),{others:others.map(a=>({text:a[0].item.text,...score(a.filter(t=>t.profile==='configured'))}))});}
     rows.push({item,voices,fix,misses:all.filter(missed).length,takes:all.length,
-      title:(names[item.category]||item.category[0].toUpperCase()+item.category.slice(1))+': '+(wrong?difference(all[0].evaluation.expected.value,wrong.value,item.valueType):'listeners heard something else')});
+      title:(names[item.category]||item.category[0].toUpperCase()+item.category.slice(1))+': '+(wrong?difference(all[0].evaluation.expected.value,wrong.value,item.details?.length===1?item.details[0].type:item.valueType):'listeners heard something else')});
   }
   return rows.sort((a,b)=>b.misses-a.misses||b.misses/b.takes-a.misses/a.takes||a.item.id.localeCompare(b.item.id));
 }

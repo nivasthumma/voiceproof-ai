@@ -11,7 +11,7 @@ async function serve(transcript,run){
 test('custom time prompt is validated, scored and reviewed as a typed value',async({page,context})=>{
   await serve('Your train leaves at 11:45 PM.',async base=>{
     page.on('dialog',d=>d.accept());
-    await page.goto(base);await page.locator('#create').click();await page.locator('#language').selectOption('en-IN');
+    await page.goto(base);await page.locator('.more summary').click();await page.locator('#create').click();await page.locator('#language').selectOption('en-IN');
     await page.locator('#customEditor summary').click();await page.locator('#customType').selectOption('time');
     await page.locator('#customText').fill('Your train leaves at 11:45 PM.');await page.locator('#customExpected').fill('late');
     await page.locator('#addPrompt').click();await expect(page.locator('#message')).toContainText('11:45 PM or 23:45');
@@ -81,4 +81,22 @@ test('published finding becomes a public challenge with a reveal',async({page,co
     expect(await guest.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await guest.screenshot({path:test.info().outputPath('challenge.png'),fullPage:true});
   });
+});
+test('check my message shows a risky detail, then proves safer wording',async({page})=>{
+  const speech=[];
+  const server=makeServer(settings({ENABLE_LIVE_API:'true',SARVAM_API_KEY:'test'}),async(url,o)=>{
+    if(url.endsWith('text-to-speech')){speech.push(JSON.parse(o.body).text);return Response.json({audios:[audio]});}
+    if(url.endsWith('systemone'))return Response.json({answers:{same:{noul:.9}}});
+    return Response.json({transcript:speech.at(-1).includes('సున్నా')?'ఖాతా 1200000345 బిల్లు ₹1,500':'ఖాతా 120000345 బిల్లు ₹1,500'});
+  },{path:':memory:',env:{}});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  try{
+    page.on('dialog',d=>d.accept());await page.goto('http://127.0.0.1:'+server.address().port+'/');await page.getByRole('link',{name:'Check my message'}).click();
+    await page.locator('#text').fill('మీ ఖాతా 1200000345. బిల్లు ₹1,500.');await expect(page.locator('#language')).toHaveValue('te-IN');await expect(page.locator('.chip')).toHaveCount(2);
+    await page.locator('#run').click();await expect(page.locator('#result h2').first()).toContainText('Risky',{timeout:15000});
+    await expect(page.locator('.detail.risky')).toContainText('120000345 in 3 of 3');await expect(page.locator('.detail.clear')).toContainText('₹1,500');
+    await page.getByRole('button',{name:'Test this wording with 3 takes'}).click();await expect(page.locator('#result h2').last()).toHaveText('No problem found in 3 takes',{timeout:15000});
+    expect(speech).toHaveLength(6);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.screenshot({path:test.info().outputPath('check.png'),fullPage:true});
+  }finally{server.close();server.closeAllConnections();}
 });

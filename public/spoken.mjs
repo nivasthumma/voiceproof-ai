@@ -95,6 +95,30 @@ export function spokenNumber(text,type){
   const value=amount(a.tokens);
   return value===null?null:{value};
 }
+// Every number phrase in a longer message. "unsure" means some wording could not be interpreted safely.
+const doubled=set('double triple डबल ट्रिपल డబుల్ ట్రిపుల్');
+export function spokenValues(text){
+  const parts=(text.match(/[\p{L}\p{M}\u200c\u200d]+|\d+/gu)||[]).map(w=>split(key(w)));
+  let unsure=parts.includes(null);
+  const words=parts.map(p=>p??['?']).flat(),runs=[],values=[];
+  if(words.some(w=>unsafe.has(w)||doubled.has(w)))unsure=true;
+  words.forEach((w,i)=>{
+    const token=lexicon.get(w);if(!token)return;
+    const run=runs.at(-1),scaled=t=>t.scale||t.hundred;
+    if(run&&(run.end===i||run.end===i-1&&joins.has(words[i-1])&&scaled(run.tokens.at(-1)))){run.tokens.push(token);run.end=i+1;}
+    else runs.push({start:i,end:i+1,tokens:[token]});
+  });
+  for(const r of runs){
+    const money=units.currency.has(words[r.end])||units.currency.has(words[r.start-1]),percent=units.percent.has(words[r.end]);
+    if(r.tokens.length===1&&!money&&!percent)continue;
+    if(r.tokens.length>2&&r.tokens.every(t=>t.n<=9)){values.push({type:'digits',value:r.tokens.map(t=>t.n).join(''),digits:r.tokens.map(t=>t.n).join('')});continue;}
+    const value=amount(r.tokens);
+    if(value===null||paise.has(words[r.end]))unsure=true;else values.push({type:percent?'percent':money?'currency':'decimal',value});
+  }
+  return {values,unsure};
+}
+// "5 lakh" mixes a digit with a scale word, which the number patterns cannot read.
+export const beforeScale=text=>[...text.matchAll(/\d\s*([\p{L}\p{M}]+)/gu)].some(m=>{const t=lexicon.get(key(m[1]));return t?.scale||t?.hundred;});
 export const spokenDigit=word=>{const n=lexicon.get(key(word))?.n;return n<=9?n:-1;};
 // Apply a Hindi or Telugu part of the day to a 12-hour clock. Returns null when the combination is unclear.
 const night=set('रात రాత్రి'),morning=set('सुबह सवेरे ఉదయం'),noon=set('दोपहर మధ్యాహ్నం'),evening=set('शाम సాయంత్రం');

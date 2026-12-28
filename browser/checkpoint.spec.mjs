@@ -3,7 +3,8 @@ test('practice, independent answer, local report and retention',async ({page,con
   const errors = [];
   context.on('weberror', e => errors.push(e.error().message));
   await page.goto('/');
-  await expect(page.getByRole('heading',{name:'Can you hear the right amount?'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/says the right number/})).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const popup = page.waitForEvent('popup');
   await page.locator('#practice').click();
   const listener = await popup;
@@ -24,6 +25,7 @@ test('practice, independent answer, local report and retention',async ({page,con
   await page.locator('#load').click();
   await page.locator('#persist').click();
   await page.reload();
+  await page.locator('.more summary').click();
   await page.locator('#explore').click();
   await expect(page.locator('#records')).toContainText('Local recording');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
