@@ -1,3 +1,4 @@
+import {sharing} from './sharing.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdirSync} from 'node:fs';
 import {randomUUID,createHash} from 'node:crypto';
@@ -16,6 +17,14 @@ export function benchmark(config,perform,{path,env=process.env}={}){
     CREATE TABLE IF NOT EXISTS imports(id TEXT PRIMARY KEY,data TEXT NOT NULL);`);
   const batches=new Map(db.prepare('SELECT data FROM batches ORDER BY rowid DESC').all().map(r=>{const b=JSON.parse(r.data);return [b.id,b];}));
   const cases=[...library,...db.prepare('SELECT data FROM imports').all().map(r=>JSON.parse(r.data))];
+  db.exec('CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY, data TEXT NOT NULL)');
+  const all=()=>[...batches.values()].flatMap(b=>b.tasks);
+  const ledger=()=>JSON.parse(db.prepare('SELECT data FROM preferences WHERE id=1').get()?.data||'null');
+  const invitations=sharing(db,id=>all().find(t=>t.id===id),all,(id,answer,token)=>{
+    const b=[...batches.values()].find(b=>b.tasks.some(t=>t.id===id));
+    const t=b.tasks.find(t=>t.id===id);
+    t.responses.push({...answer,token});t.evaluation=evaluate(t.item,t.transcript,t.responses.map(r=>r.value));save(b);
+  });
   const workers=new Map(), previews=new Map();
   const save=b=>db.prepare('INSERT OR REPLACE INTO batches VALUES (?,?)').run(b.id,JSON.stringify(b));
   for(const b of batches.values()){
@@ -63,7 +72,7 @@ export function benchmark(config,perform,{path,env=process.env}={}){
         if(result.error){t.state='failed';t.error=result.error;return;}
         const bytes=Buffer.from(result.audio,'base64');
         db.prepare('INSERT INTO clips VALUES (?,?)').run(t.id,bytes);
-        t.hasAudio=true;t.transcript=result.transcript;t.warning=result.warning;t.state='completed';
+        t.ttsMs=result.ttsMs;t.sttMs=result.sttMs;t.hasAudio=true;t.transcript=result.transcript;t.warning=result.warning;t.state='completed';
         t.evaluation=evaluate(t.item,t.transcript);
       }).catch(()=>{t.state='failed';t.error='Run failed. Check local storage and service availability.';}).finally(()=>{
         if(ctrl.signal.aborted)t.state='cancelled';
@@ -77,8 +86,32 @@ export function benchmark(config,perform,{path,env=process.env}={}){
   }
   const get=id=>batches.get(id)||fail('Unknown batch.',404);
   return {
+    sharing:invitations,
+    invite(body){return invitations.invite(body);},
+    purge({id,confirm}){
+      const b=get(id);
+      if(confirm!==true||workers.has(id))fail('Confirm deletion after the batch has stopped.');
+      const ids=new Set(b.tasks.map(t=>t.id));
+      const kept={...b,state:'deleted',tasks:[],originalCount:b.originalCount??b.tasks.length};
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        for(const taskId of ids)db.prepare('DELETE FROM clips WHERE id=?').run(taskId);
+        for(const row of db.prepare('SELECT key,data FROM invitations').all()){
+          const invitation=JSON.parse(row.data);
+          if(invitation.kind==='report'||invitation.ids.some(id=>ids.has(id)))db.prepare('DELETE FROM invitations WHERE key=?').run(row.key);
+        }
+        save(kept);db.exec('COMMIT');batches.set(id,kept);
+      }catch(e){db.exec('ROLLBACK');throw e;}
+      return {deleted:true};
+    },
+    reconcile({balance,reserve}){
+      if(![balance,reserve].every(v=>Number.isFinite(v)&&v>=0)||reserve>balance)fail('Enter a valid balance and reserve.');
+      const record={balance,reserve,date:new Date().toISOString()};
+      db.prepare('INSERT OR REPLACE INTO preferences VALUES(1,?)').run(JSON.stringify(record));
+      return record;
+    },
     close(){db.close();},
-    catalog(){return {cases,maxSize,maxConcurrency,live:Boolean(config.live&&config.key),batches:[...batches.values()].sort((a,b)=>b.created.localeCompare(a.created))};},
+    catalog(){return {reviewOrigin:env.PUBLIC_ORIGIN||null,account:ledger(),preferences:invitations.preferences(),cases,maxSize,maxConcurrency,live:Boolean(config.live&&config.key),batches:[...batches.values()].sort((a,b)=>b.created.localeCompare(a.created))};},
     import(body){
       if(typeof body.text!=='string'||!['json','csv'].includes(body.format))fail('Expected JSON or CSV.');
       let rows;try{rows=importCases(body.text,body.format,cases);}catch(e){fail(e.message);}
@@ -101,15 +134,22 @@ export function benchmark(config,perform,{path,env=process.env}={}){
       const p=previews.get(body.id);
       if(!p||p.expires<Date.now())fail('Preview expired. Estimate again.');
       const tasks=p.tasks;
+      const account=ledger();
+      const cap=Number(env.CREDITS_PER_RUN_CAP);
+      if(account){
+        if(!Number.isFinite(cap)||cap<=0)fail('Set a verified per-run credit ceiling to protect the reserve.');
+        const used=[...batches.values()].filter(b=>b.created>=account.date).reduce((n,b)=>n+(b.reservedCredits??b.tasks.length*cap),0);
+        if(account.balance-used-tasks.length*cap<account.reserve)fail('This batch would reach the demo reserve.');
+      }
       if(env.DAILY_CREDIT_LIMIT){
         const limit=Number(env.DAILY_CREDIT_LIMIT), ceiling=Number(env.CREDITS_PER_RUN_CAP);
         if(!(limit>0 && Number.isFinite(limit) && ceiling>0 && Number.isFinite(ceiling)))fail('Set a verified per-run credit ceiling before using a daily limit.');
         const day=new Date().toISOString().slice(0,10);
-        const reserved=[...batches.values()].filter(b=>b.created.startsWith(day)).reduce((sum,b)=>sum+(b.reservedCredits??b.tasks.length*ceiling),0);
+        const reserved=[...batches.values()].filter(b=>b.created.startsWith(day)).reduce((sum,b)=>sum+(b.reservedCredits??(b.originalCount??b.tasks.length)*ceiling),0);
         if(reserved+tasks.length*ceiling>limit)fail('Daily batch credit reservation limit exceeded.');
       }
       previews.delete(body.id);
-      const b={id:body.id,created:new Date().toISOString(),state:'running',concurrency:p.concurrency,reservedCredits:env.DAILY_CREDIT_LIMIT?tasks.length*Number(env.CREDITS_PER_RUN_CAP):null,estimate:estimate(tasks),tasks};
+      const b={id:body.id,created:new Date().toISOString(),state:'running',concurrency:p.concurrency,reservedCredits:(env.DAILY_CREDIT_LIMIT||account)?tasks.length*Number(env.CREDITS_PER_RUN_CAP):null,estimate:estimate(tasks),tasks};
       batches.set(b.id,b);save(b);workers.set(b.id,new Map());pump(b);return b;
     },
     control({id,action}){

@@ -18,11 +18,23 @@
 - Added a searchable failure explorer, blinded listener workflow and mismatch investigator.
 - Verification: unit, mocked HTTP, SQLite reopen and mobile browser workflows. No live calls used in verification.
 
-## Pending
+## Implemented — Phase 3
 
-- Refine native-language written-number coverage with native-speaker evidence.
-- Phase 3: durable shared database, hosted listener sessions, analytics with denominators, voice comparisons and budget reconciliation.
-- Phase 4: public-safe deployment, report formats, feedback studio, real benchmark evidence and submission materials.
+- Evidence dashboard with sample counts, language/category breakdowns, disagreement rates, latency percentiles, daily trends and normalized error counts.
+- Side-by-side audio comparisons, randomized blind A/B preferences, expiring individual review links, anonymous submissions, and SQLite-backed retention.
+- Manual balance reconciliation and demo reserve protection for batch admission.
+
+## Implemented — Phase 4
+
+- Public practice and invitation portal, aggregate shareable reports, CSV/JSON downloads, browser PDF printing and evidence-based feedback drafts.
+- Docker packaging, offline CI checks, responsive dashboard, optional dark theme and demo/deployment guide.
+
+## Remaining product scope
+
+- Hosted database supports a single SQLite writer. Multi-instance PostgreSQL deployment requires a storage adapter.
+- Broader language normalization needs native review. Verified beta price schedules, real feedback and live pilot statistics require operator evidence.
+- Cross-browser/device accessibility review and an actual hosted deployment remain release activities.
+- Custom Speech Lab prompts currently evaluate whole rupees. Other value types use the benchmark dataset importer.
 
 ## Requires external input
 

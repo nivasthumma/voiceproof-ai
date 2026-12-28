@@ -20,6 +20,7 @@
     <button class="primary" id="practice">Try a listening test</button>
     <small>English practice recording · no API credits</small>
     <button id="create">Create a speech test</button>
+    <a class="benchLink" href="/insights">Evaluation dashboard and reports →</a>
     <a class="benchLink" href="/benchmarks">Open benchmark workspace →</a>
     <button id="explore">Explore benchmark results</button>
   </section>
@@ -44,7 +45,7 @@
         <label>Language<select id="language"></select></label>
         <label>Case<select id="case"></select></label>
       </div>
-      <div class="prompt" id="prompt"></div>
+      <details id="customEditor"><summary>Create a custom bill reminder</summary><label>Prompt (500 characters maximum)<textarea id="customText" maxlength="500"></textarea></label><label>Expected whole rupees<input id="customExpected" inputmode="numeric"></label><button id="addPrompt">Use custom prompt</button></details><div class="prompt" id="prompt"></div>
       <div id="example">
         <button class="primary" id="live">Set up Sarvam <span aria-hidden="true">→</span></button>
         <p class="fine">Have a recording? Choose “My audio file” to review it locally.</p>
@@ -62,13 +63,14 @@
           <li>Restart the server and refresh this page.</li></ol>
           Keep the key on your device.
         </div>
-        <button id="generate" class="primary">Generate speech</button>
+        <label>Voice profile<select id="voice"><option value="configured">Voice A · configured</option><option value="baseline">Voice B · baseline</option></select></label>
+        <label id="paceField" hidden>Speech speed<select id="pace"><option value="1">1×</option><option value="0.8">0.8×</option><option value="1.2">1.2×</option></select></label><button id="generate" class="primary">Generate speech</button>
         <p class="fine">One speech request and one transcription request per run. Uses Sarvam credits.</p>
       </div>
       <p role="alert" id="message" hidden></p>
       <div id="media" hidden>
-        <audio id="audio" controls preload="metadata" controlslist="nodownload"></audio>
-        <a id="saveClip" hidden>Save WAV locally</a>
+        <canvas id="wave" width="640" height="72" hidden aria-label="Audio waveform"></canvas><p id="timings"></p><audio id="audio" controls preload="metadata" controlslist="nodownload"></audio>
+        <button id="transcribeUpload" hidden>Send WAV to Sarvam for transcription</button><a id="saveClip" hidden>Save WAV locally</a>
       </div>
     </section>
     <section>

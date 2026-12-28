@@ -33,6 +33,8 @@ function clearAudio() {
 }
 function render() {
   const c = current();
+  show('customEditor',$('mode').value!=='example');
+  show('transcribeUpload',Boolean(status.configured && session?.source==='local-file' && recording && !session.transcript));
   put('progress', session?.reviews.length ? '4 of 4 · Compare results' : url ? '3 of 4 · Listen and answer' : '1–2 of 4 · Choose a test, then generate or load audio');
   $('persist').disabled = !session || !['sarvam','local-file'].includes(session.source);
   const source = $('mode').value;
@@ -42,7 +44,7 @@ function render() {
   const mark = document.createElement('mark');
   mark.textContent = money(c.expected);
   const [prefix, suffix] = c.text.split(mark.textContent);
-  $('prompt').replaceChildren(prefix, mark, suffix || '');
+  if(suffix===undefined)put('prompt',c.text);else $('prompt').replaceChildren(prefix, mark, suffix);
   put('expected', money(c.expected));
   put('asr', !session ? '—' : extracted === null ? (session.transcript ? 'Read manually' : 'Unavailable') : money(extracted));
   $('asr').classList.toggle('warn', extracted !== null && extracted !== c.expected);
@@ -86,7 +88,7 @@ function reset() {
   $('generate').disabled = !status.configured;
   put('live', status.configured ? 'Try a live test →' : 'Set up Sarvam →');
   put('notice', example ? 'Worked example only. The transcript and answer are fictional. No audio was generated or credits used.' :
-    source === 'file' ? 'Local recording. Audio and any pasted transcript stay on this device. Verify that the file matches your selected prompt.' :
+    source === 'file' ? 'Local recording. Audio stays on this device unless you choose external transcription. Verify that the file matches your selected prompt.' :
     status.configured ? status.profile + ' · Sarvam receives the selected test sentence and the generated audio. Check your voice settings before running.' :
     'No key configured. Follow the local setup below, or select “My audio file” for an offline review.');
   render();
@@ -98,6 +100,9 @@ function attach(blob, data) {
   recording = blob;
   url = URL.createObjectURL(blob);
   $('audio').src = url;
+  drawWave(blob);
+  put('timings',data.ttsMs===undefined?'':'Generation '+data.ttsMs+' ms · Transcription '+data.sttMs+' ms');
+
   $('audio').onerror = () => {
     if (url && $('audio').getAttribute('src') === url) {
       message('This recording could not be played. Choose a browser-compatible file.');
@@ -115,21 +120,57 @@ function attach(blob, data) {
   }
   render();
 }
+async function drawWave(blob) {
+  const canvas=$('wave');canvas.hidden=true;
+  if(!window.AudioContext)return;
+  const ctx=new AudioContext();
+  try{
+    const decoded=await ctx.decodeAudioData(await blob.arrayBuffer());
+    if(recording!==blob)return;
+    const samples=decoded.getChannelData(0), pen=canvas.getContext('2d');
+    pen.clearRect(0,0,canvas.width,canvas.height);pen.strokeStyle='#087f5b';pen.beginPath();
+    for(let x=0;x<canvas.width;x++){
+      const start=Math.floor(x*samples.length/canvas.width),end=Math.floor((x+1)*samples.length/canvas.width);
+      let lo=0,hi=0;for(let i=start;i<end;i++){lo=Math.min(lo,samples[i]);hi=Math.max(hi,samples[i]);}
+      pen.moveTo(x,36-35*hi);pen.lineTo(x,36-35*lo);
+    }
+    pen.stroke();canvas.hidden=false;
+  }catch{canvas.hidden=true;}finally{await ctx.close();}
+}
 function setBusy(busy) {
-  for (const id of ['mode','language','case','generate','start','export']) $(id).disabled = busy;
+  for (const id of ['mode','language','case','generate','start','export','voice','pace','addPrompt']) $(id).disabled = busy;
   put('generate', busy ? 'Generating and transcribing…' : 'Generate speech');
 }
+$('voice').onchange=()=>show('paceField',$('voice').value==='baseline');
+$('addPrompt').onclick=()=>{
+  const text=$('customText').value.trim(),expected=wholeAmount($('customExpected').value);
+  if(!text||expected===null)return message('Enter a prompt and an expected whole-rupee amount.');
+  if(!replaceOK())return;
+  const language=$('language').value,id='custom-'+crypto.randomUUID();
+  cases.push({id,language,label:current().label,text,expected,datasetVersion:'custom',validation:'User provided'});
+  optionsFor(language);$('case').value=id;unsaved=false;$('case').dispatchEvent(new Event('change'));
+};
+$('transcribeUpload').onclick=async()=>{
+  if(!recording||!confirm('Send this WAV to Sarvam for one paid transcription request?'))return;
+  const original=session;$('transcribeUpload').disabled=true;
+  try{
+    const res=await fetch('/api/transcribe?language='+encodeURIComponent(current().language),{method:'POST',headers:{'Content-Type':'audio/wav'},body:recording});
+    const data=await res.json();if(session!==original)return;
+    if(!res.ok)throw Error(data.error);
+    session.transcript=data.transcript;session.transcriptSource='sarvam';unsaved=true;render();
+  }catch(e){message(e.message);}finally{$('transcribeUpload').disabled=false;}
+};
 $('generate').onclick = async () => {
   if (!replaceOK()) return;
   setBusy(true);
   message();
   try {
     const response = await fetch('/api/run', {method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({id:current().id})});
+      body:JSON.stringify({id:current().id,custom:current().id.startsWith('custom-')?{text:current().text,language:current().language}:undefined,profile:$('voice').value,pace:$('voice').value==='baseline'?Number($('pace').value):undefined})});
     const data = await response.json();
     if (!response.ok) return message(data.error || 'No result. Check the server.');
     const audio = Uint8Array.from(atob(data.audio), ch => ch.charCodeAt(0));
-    attach(new Blob([audio], {type:'audio/wav'}), {source:'sarvam', profile:data.profile, transcript:data.transcript});
+    attach(new Blob([audio], {type:'audio/wav'}), {source:'sarvam', profile:data.profile, pace:$('voice').value==='baseline'?Number($('pace').value):null, transcript:data.transcript, ttsMs:data.ttsMs, sttMs:data.sttMs});
     if (data.warning) message(data.warning);
   } catch {
     message('Could not read the response. Check your server and connection before trying again.');

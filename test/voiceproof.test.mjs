@@ -62,7 +62,9 @@ test('Live request format and WAV round trip against a simulated service', async
   assert.equal(form.get('language_code'),'te-IN');
   assert.equal(form.get('file').type,'audio/wav');
   assert.deepEqual(Buffer.from(await form.get('file').arrayBuffer()),wav);
-  assert.deepEqual(result,{audio,profile:'Custom settings',transcript:'₹1,500'});
+  assert.ok(result.ttsMs>=0 && result.sttMs>=0);
+  const {ttsMs,sttMs,...rest}=result;
+  assert.deepEqual(rest,{audio,profile:'Custom settings',transcript:'₹1,500'});
 });
 test('A failed transcription still returns the recording and sanitizes provider errors', async () => {
   const result = await run(cases[0],config,async url => url.endsWith('/text-to-speech') ? voice() :
@@ -123,4 +125,19 @@ test('configured key requires explicit live opt-in',async t => {
 test('six languages and regional whole-rupee digits',() => {
   assert.equal(new Set(cases.map(c => c.language)).size,6);
   for (const amount of ['೧,೫೦೦','൧,൫൦൦','௧,௫௦௦']) assert.equal(wholeAmount(amount),1500);
+});
+
+test('custom prompt and optional WAV transcription require validated operator input',async t=>{
+  const bodies=[];
+  const base=await local(t,config,async(url,opts)=>{
+    bodies.push(opts.body);
+    return url.endsWith('text-to-speech')?voice():Response.json({transcript:'1500'});
+  });
+  const payload={id:'custom-1',custom:{text:'Your bill is 1500.',language:'en-IN'},profile:'baseline',pace:0.8};
+  const headers={origin:base,'Content-Type':'application/json'};
+  const r=await fetch(base+'/api/run',{method:'POST',headers,body:JSON.stringify(payload)});
+  assert.equal(r.status,200);assert.equal(JSON.parse(bodies[0]).pace,0.8);
+  const upload=body=>fetch(base+'/api/transcribe?language=en-IN',{method:'POST',headers:{origin:base,'Content-Type':'audio/wav'},body});
+  assert.equal((await upload(Buffer.from('invalid'))).status,400);assert.equal(bodies.length,2);
+  assert.deepEqual(await (await upload(wav)).json(),{transcript:'1500'});assert.equal(bodies.length,3);
 });

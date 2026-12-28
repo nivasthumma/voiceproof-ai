@@ -157,7 +157,7 @@ npm run build
 npm start
 ```
 
-The build copies the deployable local server and allowlisted assets to `dist/`. Run `node dist/server.mjs` to use that copy, supplying environment variables or a private `dist/.env`. `GET /health` checks server availability. Hosted administration and public listener links are pending. See [TASKS.md](TASKS.md) for the phased backlog.
+The build copies the deployable local server and allowlisted assets to `dist/`. Run `node dist/server.mjs` to use that copy, supplying environment variables or a private `dist/.env`. `GET /health` checks server availability. The administrator interface is local. Expiring public review links use the separate listener portal. See [TASKS.md](TASKS.md) for the phased backlog.
 
 ## Benchmark workspace
 
@@ -173,3 +173,22 @@ Open **Open benchmark workspace** on the home screen or visit `/benchmarks`. Use
 The server stores benchmark data, including WAVs, in the ignored `local/benchmark.sqlite` database. Run one local evaluator server per database. Restarting retains evidence and marks unfinished work interrupted. No queued work resumes automatically. Phase 1 reports remain in browser storage. Listener handoff is same-device. To reset the entire benchmark database, stop the server and move the `local` directory to a private backup.
 
 Identifiers are digit strings, including leading zeros. Decimal comparisons use strings and exact decimal shifts for supported metric units. Slash dates with interchangeable day and month remain ambiguous. English spoken digits and a limited set of written currency expressions are supported. Full-sentence name comparisons, regional variations and unsupported expressions may require manual review. A disagreement is a lead to investigate, and a reviewer annotation records a human judgment.
+
+## Evaluation dashboard and public demo
+
+![VoiceProof dashboard before its first benchmark](docs/dashboard.png)
+
+Open **Evaluation dashboard and reports** from the home screen. Use the language and voice tables to inspect exact matches and sample sizes, issue an anonymous review or randomized A/B link, or download a scoped summary. Feedback Studio drafts a report from a selected run. The dashboard shows an empty state until benchmark evidence exists.
+
+```mermaid
+flowchart LR
+    Operator --> Lab[Local evaluator]
+    Lab --> Queue[Bounded benchmark queue]
+    Queue --> Sarvam[TTS and STT]
+    Queue --> DB[(SQLite evidence and audio)]
+    DB --> Dashboard[Dashboard and reports]
+    Listener --> Portal[Practice and invitation portal]
+    Portal --> DB
+```
+
+See the [demo and release guide](docs/release.md) for public portal setup, Docker, metrics, retention and a submission rehearsal. Run `npm test`, `npm run build` and `npm run test:browser` to verify the implementation offline.

@@ -1,14 +1,16 @@
 import {createServer} from 'node:http';
 import {existsSync, readFileSync} from 'node:fs';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {publicHandler} from './portal.mjs';
 import {benchmark} from './bench-server.mjs';
 import {cases} from './public/cases.mjs';
 
 const files = new Map([
   ['/', ['index.html', 'text/html']], ['/style.css', ['style.css', 'text/css']],
   ['/listen', ['listen.html', 'text/html']], ['/practice.wav', ['practice.wav', 'audio/wav']],
+  ['/insights',['insights.html','text/html']],
   ['/benchmarks',['bench.html','text/html']],
-  ...['bench', 'dataset', 'evaluate','app', 'cases', 'score', 'listener', 'archive'].map(name => ['/' + name + '.mjs', [name + '.mjs', 'text/javascript']])
+  ...['insights','metrics','bench', 'dataset', 'evaluate','app', 'cases', 'score', 'listener', 'archive'].map(name => ['/' + name + '.mjs', [name + '.mjs', 'text/javascript']])
 ]);
 const local = '127.0.0.1';
 const api = 'https://api.sarvam.ai/';
@@ -35,12 +37,13 @@ export async function run(item, config, request = fetch, signal) {
     if (!response.ok) throw Object.assign(new Error('Service unavailable'), {status:response.status});
     return response.json();
   }
+  const before=performance.now();
   let audio, bytes;
   try {
     const result = await call('text-to-speech', {
       headers:{...headers, 'Content-Type':'application/json'},
       body: JSON.stringify({text:item.text, language_code:item.language, model:config.model,
-        speaker:config.speaker, output_audio_codec:'wav', speech_sample_rate:16000})
+        speaker:config.speaker, ...(config.pace?{pace:config.pace}:{}), output_audio_codec:'wav', speech_sample_rate:16000})
     });
     audio = result.audios?.[0];
     bytes = Buffer.from(audio, 'base64');
@@ -50,7 +53,8 @@ export async function run(item, config, request = fetch, signal) {
   } catch (err) {
     return {error:'Speech generation failed. ' + failure(err.status)};
   }
-  const output = {audio, profile:config.profile, transcript:null};
+  const middle=performance.now();
+  const output = {audio, profile:config.profile, transcript:null,ttsMs:Math.round(middle-before)};
   try {
     const body = new FormData();
     body.set('file', new Blob([bytes], {type:'audio/wav'}), 'sample.wav');
@@ -63,11 +67,13 @@ export async function run(item, config, request = fetch, signal) {
   } catch (err) {
     output.warning = 'Your audio is ready. Transcription failed. ' + failure(err.status);
   }
+  output.sttMs=Math.round(performance.now()-middle);
   return output;
 }
 export function makeServer(config, request = fetch, benchOptions) {
-  let workspace;
+  let workspace=benchOptions?.workspace;
   const bench=()=>workspace ??= benchmark(config,(item,cfg,signal)=>run(item,cfg,request,signal),benchOptions);
+  const portal=publicHandler(()=>bench().sharing);
   let running = false;
   return createServer(async (req, res) => {
     const host = local + ':' + req.socket.localPort;
@@ -80,6 +86,7 @@ export function makeServer(config, request = fetch, benchOptions) {
     }
     try {
       if (req.headers.host !== host) return send(403, {error:'Use the local address printed in your terminal.'});
+      if (req.url.startsWith('/shared/')||req.url==='/demo')return await portal(req,res);
       if (req.method === 'GET') {
         if (req.url === '/health') return send(200, {ok:true});
         if (req.url === '/api/status') return send(200, {configured:Boolean(config.key && config.live), profile:config.profile});
@@ -98,7 +105,7 @@ export function makeServer(config, request = fetch, benchOptions) {
       if (req.method==='POST' && req.url.startsWith('/api/bench/')) {
         if (req.headers.origin!=='http://'+host || req.headers['content-type']!=='application/json') return send(403,{error:'Use the local app.'});
         const action=req.url.slice(11);
-        if (!['import','preview','start','control','evidence'].includes(action)) return send(404,{error:'Unknown action.'});
+        if (!['import','preview','start','control','evidence','invite','reconcile','purge'].includes(action)) return send(404,{error:'Unknown action.'});
         const parts=[]; let length=0;
         for await (const part of req) {
           length+=part.length;
@@ -111,6 +118,25 @@ export function makeServer(config, request = fetch, benchOptions) {
         try { return send(200,bench()[action](body)); }
         catch(e){return send(e.status||500,{error:e.status?e.message:'Benchmark storage unavailable.'});}
       }
+      if(req.method==='POST' && req.url.startsWith('/api/transcribe?')){
+        const language=new URL(req.url,'http://'+host).searchParams.get('language');
+        if(req.headers.origin!=='http://'+host || req.headers['content-type']!=='audio/wav')return send(403,{error:'Use the local WAV upload form.'});
+        if(!config.live||!config.key)return send(503,{error:'Enable live requests first.'});
+        if(!cases.some(c=>c.language===language))return send(400,{error:'Unknown language.'});
+        const chunks=[];let size=0;
+        for await(const chunk of req){size+=chunk.length;if(size>10*1024*1024)return send(413,{error:'Maximum WAV size is 10 MB.'});chunks.push(chunk);}
+        const bytes=Buffer.concat(chunks);
+        if(bytes.length<=44||bytes.toString('ascii',0,4)!=='RIFF'||bytes.toString('ascii',8,12)!=='WAVE')return send(400,{error:'External transcription requires a WAV recording.'});
+        if(running)return send(409,{error:'Wait for the current speech request.'});
+        running=true;
+        try{
+          const form=new FormData();form.set('file',new Blob([bytes],{type:'audio/wav'}),'sample.wav');form.set('model',config.stt);form.set('mode','transcribe');form.set('language_code',language);
+          const r=await request(api+'speech-to-text',{method:'POST',headers:{'api-subscription-key':config.key},body:form,redirect:'error',signal:AbortSignal.timeout(45000)});
+          if(!r.ok)return send(502,{error:failure(r.status)});
+          const out=await r.json();if(typeof out.transcript!=='string'||!out.transcript.trim())return send(502,{error:'Transcription unavailable.'});
+          return send(200,{transcript:out.transcript.trim()});
+        }finally{running=false;}
+      }
       if (req.method !== 'POST' || req.url !== '/api/run') return send(404, {error:'Missing route.'});
       if (req.headers.origin !== 'http://' + host || req.headers['content-type'] !== 'application/json') {
         return send(403, {error:'Use the local app.'});
@@ -119,18 +145,22 @@ export function makeServer(config, request = fetch, benchOptions) {
       let raw = '';
       for await (const part of req) {
         raw += part;
-        if (raw.length > 256) return send(413, {error:'Request is too large.'});
+        if (raw.length > 4096) return send(413, {error:'Request is too large.'});
       }
-      let item;
+      let item,cfg=config;
       try {
-        const id = JSON.parse(raw).id;
-        item = cases.find(test => test.id === id);
+        const {id,profile,custom,pace}=JSON.parse(raw);
+        if(profile!==undefined&&!['baseline','configured'].includes(profile))return send(400,{error:'Unknown voice.'});
+        if(pace!==undefined&&(profile!=='baseline'||![0.8,1,1.2].includes(pace)))return send(400,{error:'Unsupported speed.'});
+        if(profile==='baseline')cfg={...config,...defaults,profile:'Baseline voice',pace};
+        if(typeof id==='string'&&id.startsWith('custom-')&&custom&&typeof custom.text==='string'&&custom.text.trim()&&custom.text.length<=500&&cases.some(c=>c.language===custom.language))item={text:custom.text.trim(),language:custom.language};
+        else item=cases.find(test=>test.id===id);
       } catch {}
       if (!item) return send(400, {error:'Unknown case.'});
       if (running) return send(409, {error:'A test is already in progress.'});
       running = true;
       try {
-        const result = await run(item, config, request);
+        const result = await run(item, cfg, request);
         send(result.error ? 502 : 200, result);
       } finally { running = false; }
     } catch { if (!res.headersSent) send(500, {error:'Local server error.'}); }
@@ -141,15 +171,16 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const env = fileURLToPath(new URL('.env', import.meta.url));
   if (existsSync(env)) process.loadEnvFile(env);
   const config = settings(process.env);
-  const server = makeServer(config);
-  server.on('error', err => {
-    console.error(err.code === 'EADDRINUSE' ? 'Port 3000 is busy. Stop the previous server with Ctrl+C or use PORT=3001 in .env.' : 'Could not start server.');
-    process.exitCode = 1;
-  });
-  server.listen(Number(process.env.PORT || 3000), local, () => {
-    console.log('VoiceProof AI   http://' + local + ':' + server.address().port);
-    console.log(config.key && config.live ? config.profile + ' selected. API calls start only when you click Generate speech.' :
-      'Example mode. For live tests add your key to .env, restart and refresh.');
-    console.log('Press Ctrl+C to stop.');
+  const publicMode=process.env.PUBLIC_DEMO==='true';
+  const workspace=publicMode ? benchmark(config,(item,cfg,signal)=>run(item,cfg,fetch,signal)) : undefined;
+  const server=makeServer(config,fetch,{workspace});
+  server.once('error',()=>{console.error('Could not bind the local port. Check PORT and restart.');process.exitCode=1;});
+  server.listen(Number(process.env.PORT||3000),local,()=>{
+    console.log('VoiceProof AI   http://'+local+':'+server.address().port);
+    if(publicMode){
+      const portal=createServer(publicHandler(()=>workspace.sharing));
+      portal.once('error',()=>{console.error('Could not start the public demo port.');server.close();process.exitCode=1;});
+      portal.listen(Number(process.env.PUBLIC_PORT||8080),'0.0.0.0',()=>console.log('Public practice and listener portal is ready.'));
+    }
   });
 }
