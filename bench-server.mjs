@@ -4,6 +4,7 @@ import {mkdirSync} from 'node:fs';
 import {randomUUID,createHash} from 'node:crypto';
 import {library,importCases} from './public/dataset.mjs';
 import {evaluate,normalize} from './public/evaluate.mjs';
+import {suggestFix,fixId} from './public/fixes.mjs';
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const bounded=(value,max)=>Number.isInteger(value)&&value>=1&&value<=max;
@@ -120,6 +121,18 @@ export function benchmark(config,perform,{path,env=process.env,relisten}={}){
     sharing:invitations,
     invite(body){return invitations.invite(body);},
     revoke(body){return invitations.revoke(body);},
+    publish(body){return invitations.publish(body);},
+    unpublish(body){return invitations.unpublish(body);},
+    testFix({caseId,confirm}){
+      if(!config.live||!config.key)fail('Live requests are disabled.',403);
+      if(confirm!==true)fail('Confirm the test first.');
+      const item=cases.find(c=>c.id===caseId),fix=item&&suggestFix(item);
+      if(!fix)fail('No suggested fix for this case.');
+      const id=fixId(item.id),known=cases.find(c=>c.id===id);
+      if(known&&known.text!==fix.text)fail('A different case already uses the ID '+id+'.');
+      if(!known)this.import({format:'json',text:JSON.stringify([{...item,id,text:fix.text,validation:'Suggested fix, requires native-speaker validation'}])});
+      return this.start({id:this.preview({ids:[id],profiles:['configured'],repetitions:3,concurrency:1}).id,confirm});
+    },
     reserveLab(){
       const credits=admit(1);
       db.prepare('INSERT INTO lab_runs(created,credits) VALUES(?,?)').run(new Date().toISOString(),credits);
@@ -136,6 +149,7 @@ export function benchmark(config,perform,{path,env=process.env,relisten}={}){
           const invitation=JSON.parse(row.data);
           if(invitation.kind==='report'||invitation.ids.some(id=>ids.has(id)))db.prepare('DELETE FROM invitations WHERE key=?').run(row.key);
         }
+        invitations.withdraw(ids);
         save(kept);db.exec('COMMIT');batches.set(id,kept);
       }catch(e){db.exec('ROLLBACK');throw e;}
       return {deleted:true};
@@ -147,7 +161,7 @@ export function benchmark(config,perform,{path,env=process.env,relisten}={}){
       return record;
     },
     close(){db.close();},
-    catalog(){const account=ledger();return {invitations:invitations.pending(),labRuns:db.prepare('SELECT count(*) AS n FROM lab_runs').get().n,heldCredits:account?held(account.date,Number(env.CREDITS_PER_RUN_CAP)||0):null,reviewOrigin:env.PUBLIC_ORIGIN||null,account,preferences:invitations.preferences(),cases,maxSize,maxConcurrency,live:Boolean(config.live&&config.key),batches:[...batches.values()].sort((a,b)=>b.created.localeCompare(a.created))};},
+    catalog(){const account=ledger();return {invitations:invitations.pending(),showcase:invitations.published(),labRuns:db.prepare('SELECT count(*) AS n FROM lab_runs').get().n,heldCredits:account?held(account.date,Number(env.CREDITS_PER_RUN_CAP)||0):null,reviewOrigin:env.PUBLIC_ORIGIN||null,account,preferences:invitations.preferences(),cases,maxSize,maxConcurrency,live:Boolean(config.live&&config.key),batches:[...batches.values()].sort((a,b)=>b.created.localeCompare(a.created))};},
     import(body){
       if(typeof body.text!=='string'||!['json','csv'].includes(body.format))fail('Expected JSON or CSV.');
       let rows;try{rows=importCases(body.text,body.format,cases);}catch(e){fail(e.message);}

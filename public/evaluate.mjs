@@ -1,4 +1,4 @@
-import {spokenNumber,spokenDate,spokenDigit,spokenTime} from './spoken.mjs';
+import {spokenNumber,spokenDate,spokenDigit,spokenTime,dayHour} from './spoken.mjs';
 const zeroes=[0x966,0x9e6,0xa66,0xae6,0xb66,0xbe6,0xc66,0xce6,0xd66];
 const english='zero one two three four five six seven eight nine'.split(' ');
 const units={kilograms:['kg',3],kilogram:['kg',3],kg:['kg',3],grams:['kg',0],g:['kg',0],
@@ -52,7 +52,8 @@ export function normalize(input,type,{dayFirst=false}={}){
     if(!numbers.length){const spoken=spokenTime(s);return spoken?ok(spoken):unknown;}
     const m=s.match(/\b(\d{1,2}):(\d{2})\s*([ap]\.?m\.?)?/i);
     if(!m||numbers.length!==2||+m[2]>59||+m[1]>(m[3]?12:23)||m[3]&&+m[1]===0)return unknown;
-    const h=m[3]?+m[1]%12+(m[3][0]==='p'?12:0):+m[1];
+    const h=m[3]?+m[1]%12+(m[3][0]==='p'?12:0):dayHour(+m[1],s);
+    if(h===null)return ambiguous;
     return ok(String(h).padStart(2,'0')+':'+m[2]);
   }
   if(/[−+-]\s*(?:₹\s*)?\d|(?:^|[^\d])\.\d/.test(s))return unknown;

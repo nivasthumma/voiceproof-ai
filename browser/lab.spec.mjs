@@ -64,3 +64,21 @@ test('listening session settles a finding from one link per listener',async({pag
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   });
 });
+test('published finding becomes a public challenge with a reveal',async({page,context})=>{
+  await serve('000001942',async base=>{
+    page.on('dialog',d=>d.accept());
+    const post=(action,data)=>page.request.post(base+'/api/bench/'+action,{headers:{origin:base},data});
+    const plan=await (await post('preview',{ids:['te-b03'],profiles:['configured'],repetitions:1,concurrency:1})).json();await post('start',{id:plan.id,confirm:true});
+    await expect.poll(async()=>(await (await page.request.get(base+'/api/bench')).json()).batches[0].state).toBe('finished');
+    await page.goto(base+'/findings');await expect(page.locator('.fix')).toContainText('Not tested yet');
+    await page.getByRole('button',{name:'Publish as public challenge'}).click();await expect(page.getByRole('button',{name:'Remove from public challenge'})).toBeVisible();
+    await page.getByRole('button',{name:'Test this fix with 3 takes'}).click();await expect(page.locator('.fix')).toContainText('0 of 3 fresh takes came back correct');
+    const guest=await context.newPage();await guest.goto(base+'/demo');
+    await expect(guest.locator('#title')).toHaveText('Can you catch what the AI voice got wrong?');await expect(guest.locator('body')).not.toContainText('1942');
+    await guest.locator('audio').evaluate(a=>a.play());await expect(guest.locator('#submit')).toBeEnabled({timeout:15000});
+    await guest.locator('#answer').fill('000001942');await guest.locator('#submit').click();
+    await expect(guest.locator('#title')).toHaveText('You heard something different');await expect(guest.locator('.reveal')).toContainText('Correct value: 0000001942');
+    expect(await guest.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await guest.screenshot({path:test.info().outputPath('challenge.png'),fullPage:true});
+  });
+});

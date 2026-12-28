@@ -1,6 +1,7 @@
 import {randomBytes,randomInt,createHash} from 'node:crypto';
 import {publicReport} from './public/metrics.mjs';
-import {missed} from './public/findings-core.mjs';
+import {missed,findings} from './public/findings-core.mjs';
+import {evaluate} from './public/evaluate.mjs';
 const hash=token=>createHash('sha256').update(token).digest('hex');
 const reject=()=>{throw Object.assign(Error('Link unavailable or already used.'),{status:404});};
 export function sharing(db,lookup,all,record){
@@ -8,6 +9,8 @@ export function sharing(db,lookup,all,record){
   // Preferences live only in answered pair rows. Other expired rows are unused or already copied to their run.
   function prune(){db.prepare("DELETE FROM invitations WHERE expires<=? AND (answer IS NULL OR json_extract(data,'$.kind')<>'pair')").run(Date.now());}
   prune();
+  db.exec('CREATE TABLE IF NOT EXISTS showcase (id TEXT PRIMARY KEY,data TEXT NOT NULL,correct INTEGER NOT NULL DEFAULT 0,other INTEGER NOT NULL DEFAULT 0,unsure INTEGER NOT NULL DEFAULT 0)');
+  const card=id=>{const row=typeof id==='string'&&db.prepare('SELECT * FROM showcase WHERE id=?').get(id);return row?{...row,...JSON.parse(row.data)}:reject();};
   function load(token){
     if(typeof token!=='string'||!/^[a-f0-9]{48}$/.test(token))return reject();
     const row=db.prepare('SELECT * FROM invitations WHERE key=? AND expires>?').get(hash(token),Date.now());
@@ -47,6 +50,34 @@ export function sharing(db,lookup,all,record){
       const token=randomBytes(24).toString('hex');
       const payload={kind,ids,report:kind==='report'?publicReport(all()):undefined};
       db.prepare('INSERT INTO invitations VALUES(?,?,?,NULL)').run(hash(token),Date.now()+86400000,JSON.stringify(payload));return {token};
+    },
+    // Published findings are public. Everything else in the workspace stays private.
+    publish({caseId,confirm}){
+      const bad=message=>{throw Object.assign(Error(message),{status:400});};
+      if(confirm!==true)bad('Confirm publishing first.');
+      const row=findings(all()).find(r=>r.item.id===caseId);if(!row)bad('Only findings can be published.');
+      const takes=all().filter(t=>t.item.id===caseId&&t.item.text===row.item.text&&t.hasAudio&&t.evaluation);
+      const wrong=['configured','baseline'].map(p=>takes.filter(t=>t.profile===p&&missed(t)).sort((a,b)=>(b.second?.matched===false)-(a.second?.matched===false))[0]).find(Boolean);
+      if(!wrong)bad('This finding has no recording whose transcript differs.');
+      const right=takes.find(t=>t.profile!==wrong.profile&&t.evaluation.matched&&t.second?.matched!==false);
+      db.prepare('INSERT INTO showcase(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(caseId,JSON.stringify({clips:[wrong.id,...(right?[right.id]:[])]}));
+      return {published:true};
+    },
+    unpublish({caseId}){db.prepare('DELETE FROM showcase WHERE id=?').run(String(caseId));return {published:false};},
+    withdraw(ids){for(const r of db.prepare('SELECT id,data FROM showcase').all())if(JSON.parse(r.data).clips.some(id=>ids.has(id)))db.prepare('DELETE FROM showcase WHERE id=?').run(r.id);},
+    published(){return db.prepare('SELECT id,correct,other,unsure FROM showcase ORDER BY rowid').all().map(r=>({...r}));},
+    // The list never reveals the prompt or expected value.
+    challenges(){return db.prepare('SELECT id,data FROM showcase ORDER BY rowid').all().map(r=>{const t=lookup(JSON.parse(r.data).clips[0]);return t&&{id:r.id,language:t.item.language,valueType:t.item.valueType};}).filter(Boolean);},
+    challengeAudio(id,index){const {clips}=card(id);if(!clips[index])return reject();return db.prepare('SELECT data FROM clips WHERE id=?').get(clips[index])?.data??reject();},
+    challengeAnswer(id,value){
+      const {clips}=card(id),t=lookup(clips[0]);
+      if(!t||value!==null&&(typeof value!=='string'||!value.trim()||value.length>150))return reject();
+      const vote=value===null?null:evaluate(t.item,t.transcript,[value]).votes[0];
+      db.prepare('UPDATE showcase SET '+(vote===true?'correct=correct+1':vote===false?'other=other+1':'unsure=unsure+1')+' WHERE id=?').run(id);
+      const row=findings(all()).find(r=>r.item.id===id),{correct,other,unsure}=card(id);
+      const voices=(row?.voices||[]).map(v=>({label:v.label,takes:v.takes,missed:v.missed,verdict:v.verdict.label}));
+      return {prompt:t.item.text,expected:t.item.expected,matched:vote,transcript:t.transcript,verbatim:t.second?.verbatim??null,voice:t.profile==='configured'?'Voice A':'Voice B',
+        comparison:clips.length>1,voices,visitors:{correct,other,unsure},fix:row?.fix?.takes?row.fix:null};
     },
     pending(){
       prune();

@@ -96,13 +96,27 @@ export function spokenNumber(text,type){
   return value===null?null:{value};
 }
 export const spokenDigit=word=>{const n=lexicon.get(key(word))?.n;return n<=9?n:-1;};
-// Hindi clock wording. Words for a part of the day can imply AM or PM, so those stay unscored.
+// Apply a Hindi or Telugu part of the day to a 12-hour clock. Returns null when the combination is unclear.
+const night=set('रात రాత్రి'),morning=set('सुबह सवेरे ఉదయం'),noon=set('दोपहर మధ్యాహ్నం'),evening=set('शाम సాయంత్రం');
+export function dayHour(hour,text){
+  const words=(text.match(/[\p{L}\p{M}\u200c\u200d]+/gu)||[]).map(key),found=[night,morning,noon,evening].filter(s=>words.some(w=>s.has(w)));
+  if(!found.length)return hour;
+  if(found.length>1||hour<1||hour>12)return null;
+  const [part]=found;
+  if(part===night)return hour===12?0:hour<4?hour:hour>7?hour+12:null;
+  if(part===morning)return hour>3&&hour<12?hour:null;
+  if(part===noon)return hour===12?12:hour<5?hour+12:null;
+  return hour>3&&hour<9?hour+12:null;
+}
+// Hindi clock wording.
 export function spokenTime(text){
   const words=(text.match(/[\p{L}\p{M}\u200c\u200d]+/gu)||[]).map(key),at=words.findIndex(w=>w==='बजकर'||w==='बजे');
-  if(at<1||words.filter(w=>w==='बजकर'||w==='बजे').length!==1||words.some(w=>/^(सुबह|सवेरे|दोपहर|शाम|रात|आधी|साढे|सवा|पौने|डेढ|ढाई|एएम|पीएम|am|pm)$/.test(w)))return null;
-  const hour=lexicon.get(words[at-1])?.n;let minute=0;
+  if(at<1||words.filter(w=>w==='बजकर'||w==='बजे').length!==1||words.some(w=>/^(आधी|साढे|सवा|पौने|डेढ|ढाई|एएम|पीएम|am|pm)$/.test(w)))return null;
+  const said=lexicon.get(words[at-1])?.n;let minute=0;
+  if(said===undefined)return null;
+  const hour=dayHour(said,text);
   if(words[at]==='बजकर'){minute=lexicon.get(words[at+1])?.n;if(words[at+2]!=='मिनट')return null;}
-  return hour>=0&&hour<=23&&minute>=0&&minute<=59?String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0'):null;
+  return hour!==null&&hour>=0&&hour<=23&&minute>=0&&minute<=59?String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0'):null;
 }
 // Day, month name and four-digit year in either usual order.
 export function spokenDate(text){

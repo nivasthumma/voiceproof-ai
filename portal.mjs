@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {isIP} from 'node:net';
 const assets=new Map([
   ['/demo',['portal.html','text/html']],['/',['portal.html','text/html']],['/shared/view',['portal.html','text/html']],
-  ['/shared/client',['portal.mjs','text/javascript']],['/shared/metrics.mjs',['metrics.mjs','text/javascript']],['/shared/style',['style.css','text/css']],['/shared/practice',['practice.wav','audio/wav']]
+  ['/shared/challenge.mjs',['challenge.mjs','text/javascript']],['/shared/client',['portal.mjs','text/javascript']],['/shared/metrics.mjs',['metrics.mjs','text/javascript']],['/shared/style',['style.css','text/css']],['/shared/practice',['practice.wav','audio/wav']]
 ]);
 // Only trust the last X-Forwarded-For entry, which the adjacent proxy writes. Earlier entries are client-supplied.
 function clientAddress(req,trustProxy){
@@ -20,7 +20,7 @@ export function publicHandler(service,{trustProxy=false}={}){
       const asset=assets.get(req.url);
       if(req.method==='GET'&&asset)return send(200,readFileSync(new URL('./public/'+asset[0],import.meta.url)),asset[1]);
       if(req.method==='GET'&&req.url==='/health')return send(200,{ok:true});
-      if(req.method!=='POST'||!['/shared/open','/shared/audio','/shared/answer'].includes(req.url))return send(404,{error:'Page unavailable.'});
+      if(req.method!=='POST'||!['/shared/open','/shared/audio','/shared/answer','/shared/challenges','/shared/challenge-audio','/shared/challenge-answer'].includes(req.url))return send(404,{error:'Page unavailable.'});
       if(req.headers['content-type']!=='application/json'||!req.headers.origin||new URL(req.headers.origin).host!==req.headers.host)return send(403,{error:'Open the review link directly.'});
       const now=Date.now(),ip=clientAddress(req,trustProxy);
       if(limits.size>1000)for(const [key,r] of limits)if(r.until<=now)limits.delete(key);
@@ -28,6 +28,9 @@ export function publicHandler(service,{trustProxy=false}={}){
       if(++r.n>120)return send(429,{error:'Please try again in a minute.'});
       const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>2048)return send(413,{error:'Answer too long.'});chunks.push(chunk);}
       let body;try{body=JSON.parse(Buffer.concat(chunks));}catch{return send(400,{error:'Invalid request.'});}
+      if(body&&req.url==='/shared/challenges')return send(200,service().challenges());
+      if(body&&req.url==='/shared/challenge-audio')return Number.isInteger(body.index)?send(200,service().challengeAudio(body.id,body.index),'audio/wav'):send(400,{error:'Invalid recording.'});
+      if(body&&req.url==='/shared/challenge-answer')return send(200,service().challengeAnswer(body.id,body.value));
       if(!body||typeof body.token!=='string')return send(400,{error:'Invalid invitation.'});
       if(req.url==='/shared/open')return send(200,service().read(body.token));
       if(req.url==='/shared/audio'){

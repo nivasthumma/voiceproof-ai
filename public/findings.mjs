@@ -1,4 +1,4 @@
-import {findings,report,secondText} from './findings-core.mjs';
+import {findings,report,secondText,fixText} from './findings-core.mjs';
 const $=id=>document.getElementById(id),element=(tag,text='')=>Object.assign(document.createElement(tag),{textContent:text});
 const language=code=>new Intl.DisplayNames('en',{type:'language'}).of(code.split('-')[0]);
 const guard=fn=>async()=>{$('message').textContent='';try{await fn();}catch(e){$('message').textContent=e.message;}};
@@ -26,6 +26,22 @@ async function load(){
   $('cases').replaceChildren(...rows.map((r,i)=>{
     const s=element('section');s.append(element('p',language(r.item.language)+' · '+r.item.category),element('h2',(i+1)+'. '+r.title),element('p',r.item.text),element('p','Expected: '+r.item.expected));
     s.firstChild.className='eyebrow';const grid=element('div');grid.className='panels';grid.append(...r.voices.map(voice));s.append(grid);
+    if(r.fix){
+      const box=element('article');box.className='fix';box.append(element('h3','Suggested fix: '+r.fix.why),element('p',r.fix.text),element('p',fixText(r.fix)));
+      if(data.live){const test=element('button',r.fix.takes?'Test 3 more takes':'Test this fix with 3 takes');test.onclick=guard(async()=>{
+        if(!confirm('Generate 3 clips with Voice A? This uses three speech and three transcription requests.'))return;
+        test.disabled=true;test.textContent='Testing…';
+        try{const b=await api('testFix',{caseId:r.item.id,confirm:true});while((await api()).batches.find(x=>x.id===b.id)?.state==='running')await new Promise(done=>setTimeout(done,1000));}finally{await load();}
+      });box.append(test);}
+      s.append(box);
+    }
+    const shown=data.showcase.find(x=>x.id===r.item.id),publish=element('button',shown?'Remove from public challenge':'Publish as public challenge');
+    publish.onclick=guard(async()=>{
+      if(!shown&&!confirm('Publish this prompt, its results and up to two recordings on the public page?'))return;
+      try{await api(shown?'unpublish':'publish',{caseId:r.item.id,confirm:true});}finally{await load();}
+    });
+    if(shown)s.append(element('p','Public visitors: '+shown.correct+' heard the requested value, '+shown.other+' heard something else, '+shown.unsure+' unsure or unclear.'));
+    s.append(publish);
     const left=r.voices.reduce((n,v)=>n+v.takes-(v.second?.checked||0),0);
     if(left&&data.live){
       const check=element('button','Check '+left+(left===1?' take':' takes')+' word for word');

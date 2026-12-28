@@ -180,6 +180,10 @@ Open **Findings** from the home screen. Each finding compares fresh takes of one
 
 **Check word for word** sends stored recordings back to Saaras in verbatim mode, which writes numbers as they were spoken, then asks Sarvam Prism whether the critical value survived. Exact comparison decides the result. Prism’s opinion is shown because it can overlook a missing digit. Each take reserves one credit ceiling.
 
+**Suggested fixes** rewrite a risky value, for example by spelling out each digit or naming the part of the day. Choose **Test this fix** to generate fresh takes before relying on it.
+
+**Publish as public challenge** puts one finding on the public home page. Visitors hear the clip, answer, then see the prompt, transcript and comparison voice. Anyone can answer more than once, so visitor counts never decide a verdict.
+
 ## Evaluation dashboard and public demo
 
 ![VoiceProof dashboard before its first benchmark](docs/dashboard.png)

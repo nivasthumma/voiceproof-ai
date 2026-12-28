@@ -11,7 +11,7 @@ const files = new Map([
   ['/insights',['insights.html','text/html']],
   ['/findings',['findings.html','text/html']],
   ['/benchmarks',['bench.html','text/html']],
-  ...['findings','findings-core','insights','metrics','bench', 'dataset', 'evaluate', 'spoken','app', 'cases', 'score', 'listener', 'archive'].map(name => ['/' + name + '.mjs', [name + '.mjs', 'text/javascript']])
+  ...['findings','findings-core','fixes','insights','metrics','bench', 'dataset', 'evaluate', 'spoken','app', 'cases', 'score', 'listener', 'archive'].map(name => ['/' + name + '.mjs', [name + '.mjs', 'text/javascript']])
 ]);
 const local = '127.0.0.1';
 const api = 'https://api.sarvam.ai/';
@@ -140,7 +140,7 @@ export function makeServer(config, request = fetch, benchOptions) {
       if (req.method==='POST' && req.url.startsWith('/api/bench/')) {
         if (req.headers.origin!=='http://'+host || req.headers['content-type']!=='application/json') return send(403,{error:'Use the local app.'});
         const action=req.url.slice(11);
-        if (!['import','preview','start','control','evidence','recheck','invite','revoke','reconcile','purge'].includes(action)) return send(404,{error:'Unknown action.'});
+        if (!['import','preview','start','control','evidence','recheck','testFix','publish','unpublish','invite','revoke','reconcile','purge'].includes(action)) return send(404,{error:'Unknown action.'});
         const parts=[]; let length=0;
         for await (const part of req) {
           length+=part.length;

@@ -1,4 +1,5 @@
 import {ratio} from './metrics.mjs';
+import {startChallenges} from './challenge.mjs';
 const $=id=>document.getElementById(id),token=location.hash.slice(1),practice=location.pathname!=='/shared/view';
 const questions={digits:'Type every digit you heard, in order.',currency:'Type the amount you heard.',time:'Type the time exactly as you heard it.',date:'Type the date you heard, using the month’s name.',name:'Type the name you heard.',measure:'Type the amount and the unit you heard.',percent:'Type the percentage you heard.',decimal:'Type the number you heard.'};
 let kind='listen',index,plays=0,busy=false,started=Date.now();
@@ -62,4 +63,8 @@ async function save(value){
 }
 $('form').onsubmit=e=>{e.preventDefault();save(kind==='pair'?$('vote').value:$('answer').value.trim());};
 $('unclear').onclick=()=>save(null);$('again').onclick=()=>location.reload();
-init().catch(e=>{$('guide').textContent=e.message;});
+(async()=>{
+  // The public home page shows published findings, or the practice clip when there are none.
+  if(practice&&!location.hash&&await startChallenges({post,questions}).catch(()=>false))return;
+  await init();
+})().catch(e=>{$('guide').textContent=e.message;});

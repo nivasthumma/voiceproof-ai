@@ -10,6 +10,7 @@ import {benchmark} from '../bench-server.mjs';
 import {makeServer,relisten,run,settings} from '../server.mjs';
 import {library,validateCase,types,fields,importCases} from '../public/dataset.mjs';
 import {normalize,evaluate} from '../public/evaluate.mjs';
+import {suggestFix} from '../public/fixes.mjs';
 import {findings,report} from '../public/findings-core.mjs';
 
 const cfg=settings({ENABLE_LIVE_API:'true',SARVAM_API_KEY:'mock'});
@@ -113,7 +114,8 @@ test('digits and Hindi clock times are read as spoken words',()=>{
   assert.equal(normalize('ఫిక్షనల్ ఫోన్ సున్నా సున్నా సున్నా సున్నా సున్నా ఒకటి తొమ్మిది నాలుగు రెండు','digits').value,'000001942');
   assert.equal(normalize('कोड शून्य शून्य सात चार शून्य एक','digits').value,'007401');assert.equal(normalize('ఒక కోడ్ సున్నా ఏడు','digits').value,null);
   assert.equal(normalize('डिपार्चर ग्यारह बजकर पैंतालीस मिनट।','time').value,'11:45');assert.equal(normalize('पाँच बजे','time').value,'05:00');
-  for(const text of ['रात के ग्यारह बजकर पैंतालीस मिनट','ग्यारह बजकर पैंतालीस मिनट पीएम','साढ़े ग्यारह बजे','ग्यारह बजने में'])assert.equal(normalize(text,'time').value,null,text);
+  for(const [text,value] of [['रात के ग्यारह बजकर पैंतालीस मिनट','23:45'],['रात 11:45 बजे','23:45'],['సాయంత్రం 5:30','17:30'],['दोपहर 12:15','12:15'],['सुबह 9:05','09:05'],['रात 12:05','00:05'],['सुबह 1:30',null],['रात 6:00',null]])assert.equal(normalize(text,'time').value,value,text);
+  for(const text of ['ग्यारह बजकर पैंतालीस मिनट पीएम','साढ़े ग्यारह बजे','ग्यारह बजने में'])assert.equal(normalize(text,'time').value,null,text);
 });
 test('word-for-word check stores exact results, respects limits and stops on failure',async()=>{
   const wav=Buffer.alloc(48);wav.write('RIFF');wav.write('WAVE',8);const sent=[];let broken=false;
@@ -133,4 +135,17 @@ test('word-for-word check stores exact results, respects limits and stops on fai
   w=make({});b=await go(w);broken=true;const second=await w.recheck({caseId:'te-b03',confirm:true});
   assert.deepEqual([second.checked,second.failed],[0,1]);broken=false;assert.equal((await w.recheck({caseId:'te-b03',confirm:true})).checked,3);
   await assert.rejects(w.recheck({caseId:'te-b03',confirm:true}),/already checked/);w.close();
+});
+test('suggested fixes keep the value and are tested with fresh takes under the finding',async()=>{
+  const by=id=>library.find(c=>c.id===id);
+  assert.equal(suggestFix(by('te-b03')).text,'ఈ వివరాన్ని చదవండి — Fictional phone: సున్నా సున్నా సున్నా సున్నా సున్నా సున్నా ఒకటి తొమ్మిది నాలుగు రెండు.');
+  assert.equal(suggestFix(by('hi-b07')).text,'यह जानकारी पढ़ें — Departure: रात 11:45.');assert.equal(suggestFix(by('te-01')),null);
+  for(const c of library){const fix=suggestFix(c);if(fix)assert.equal(evaluate(c,fix.text).matched,true,c.id);}
+  const spoken=[],w=benchmark(cfg,async item=>{spoken.push(item.text);return {audio:'YXVkaW8=',transcript:item.text.includes('సున్నా')?'0000001942':'000001942'};},{path:':memory:',env:{}});
+  const b=start(w,{ids:['te-b03'],profiles:['configured'],repetitions:1,concurrency:1});await wait(()=>b.state==='finished');
+  assert.throws(()=>w.testFix({caseId:'te-b03'}),/Confirm/);assert.throws(()=>w.testFix({caseId:'te-01',confirm:true}),/No suggested fix/);
+  for(let i=0;i<2;i++){const f=w.testFix({caseId:'te-b03',confirm:true});await wait(()=>f.state==='finished');}
+  assert.equal(spoken.length,7);
+  const rows=findings(w.catalog().batches.flatMap(b=>b.tasks));assert.equal(rows.length,1);
+  assert.deepEqual([rows[0].fix.takes,rows[0].fix.correct,rows[0].takes],[6,6,1]);assert.match(report(rows),/6 of 6 fresh takes came back correct/);w.close();
 });

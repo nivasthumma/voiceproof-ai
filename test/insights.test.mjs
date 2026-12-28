@@ -118,3 +118,20 @@ test('listening session gives each case once, in order, and records one anonymou
     assert.equal(b.tasks.flatMap(t=>t.responses).length,6);assert.equal(new Set(b.tasks.flatMap(t=>t.responses.map(r=>r.token))).size,2);assert.equal(w.catalog().preferences.length,0);
   }finally{w.close();}
 });
+test('public challenge hides answers until a visitor responds and exposes only published findings',async t=>{
+  const w=benchmark(config,async(item,cfg)=>({audio:Buffer.from(cfg.speaker==='shubh'&&cfg.profile==='Baseline voice'?'right':'wrong').toString('base64'),transcript:cfg.profile==='Baseline voice'?'0000001942':'000001942'}),{path:':memory:',env:{}});
+  const p=w.preview({ids:['te-b03','te-01'],profiles:['configured','baseline'],repetitions:1,concurrency:1}),b=w.start({id:p.id,confirm:true});for(let i=0;i<200&&b.state!=='finished';i++)await delay(2);
+  const server=createServer(publicHandler(()=>w.sharing));server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>{server.close();server.closeAllConnections();w.close();});
+  const base='http://127.0.0.1:'+server.address().port,post=(action,body={})=>fetch(base+'/shared/'+action,{method:'POST',headers:{origin:base,'Content-Type':'application/json'},body:JSON.stringify({token:'',...body})});
+  assert.deepEqual(await (await post('challenges')).json(),[]);assert.equal((await post('challenge-audio',{id:'te-b03',index:0})).status,404);
+  assert.throws(()=>w.publish({caseId:'te-b03'}),/Confirm/);assert.throws(()=>w.publish({caseId:'nope',confirm:true}),/Only findings/);
+  w.publish({caseId:'te-b03',confirm:true});
+  assert.deepEqual(await (await post('challenges')).json(),[{id:'te-b03',language:'te-IN',valueType:'digits'}]);
+  assert.equal(await (await post('challenge-audio',{id:'te-b03',index:0})).text(),'wrong');assert.equal(await (await post('challenge-audio',{id:'te-b03',index:1})).text(),'right');
+  for(const index of [2,-1,'0'])assert.notEqual((await post('challenge-audio',{id:'te-b03',index})).status,200);
+  assert.equal((await post('challenge-answer',{id:'te-b03',value:' '})).status,404);
+  const r=await (await post('challenge-answer',{id:'te-b03',value:'00000 1942'})).json();assert.equal(r.matched,false);assert.equal(r.expected,'0000001942');assert.deepEqual(r.visitors,{correct:0,other:1,unsure:0});
+  await post('challenge-answer',{id:'te-b03',value:null});assert.deepEqual(w.catalog().showcase,[{id:'te-b03',correct:0,other:1,unsure:1}]);
+  assert.equal(b.tasks.flatMap(t=>t.responses).length,0);
+  w.purge({id:b.id,confirm:true});assert.deepEqual(w.catalog().showcase,[]);
+});
