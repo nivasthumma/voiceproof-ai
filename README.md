@@ -6,6 +6,8 @@
 
 Hear two real clips, type what you heard, then see what the voice was asked to say. No setup needed.
 
+### [Watch the 80-second demo →](https://youtu.be/6LN5ST3buvw)
+
 ![VoiceProof home page: Check that your voice bot says the right number before your customer hears it](docs/home.png)
 
 Voice bots read out bill amounts, one-time codes, account numbers and appointment times. One wrong digit makes the message useless, and the audio can still sound perfectly natural. VoiceProof finds the mistake, proves it, and gives you safer wording.
