@@ -42,7 +42,8 @@
 
 - Hosted database supports a single SQLite writer. Multi-instance PostgreSQL deployment requires a storage adapter.
 - Broader language normalization needs native review. Verified beta price schedules, real feedback and live pilot statistics require operator evidence.
-- Cross-browser/device accessibility review and an actual hosted deployment remain release activities.
+- A read-only showcase is live at https://voiceproof-ai.vercel.app. Hosting the full app needs a server with persistent storage.
+- Cross-browser/device accessibility review remains a release activity.
 
 ## Requires external input
 

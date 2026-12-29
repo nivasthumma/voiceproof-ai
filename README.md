@@ -2,6 +2,10 @@
 
 **Check that your voice bot says the right number before your customer hears it.**
 
+### [Try the live challenge →](https://voiceproof-ai.vercel.app)
+
+Hear two real clips, type what you heard, then see what the voice was asked to say. No setup needed.
+
 ![VoiceProof home page: Check that your voice bot says the right number before your customer hears it](docs/home.png)
 
 Voice bots read out bill amounts, one-time codes, account numbers and appointment times. One wrong digit makes the message useless, and the audio can still sound perfectly natural. VoiceProof finds the mistake, proves it, and gives you safer wording.
@@ -40,7 +44,9 @@ The clips were generated on December 28, 2026. The samples are small, use one vo
 
 If the two transcripts disagree, or use wording the checker cannot read safely, the detail is marked **Needs a listener**. It is never guessed.
 
-## Try it
+## Run the full app
+
+The [live site](https://voiceproof-ai.vercel.app) is a read-only showcase. To check your own messages, run the app on your computer.
 
 You need [Node.js 22.13 or newer](https://nodejs.org/en/download). The app has no runtime packages to install.
 

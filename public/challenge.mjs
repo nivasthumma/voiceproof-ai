@@ -31,8 +31,8 @@ export async function startChallenges({post,questions}){
     box.append(element('p','Asked to say: '+r.prompt),element('p','Correct value: '+r.expected),element('p','You heard: '+(value??'couldn’t tell')),element('p','Speech recognition wrote: '+(r.transcript||'nothing')));
     if(r.verbatim)box.append(element('p','Word for word: '+r.verbatim));
     const facts=element('div');for(const v of r.voices)facts.append(element('p',v.label+': '+v.missed+' of '+v.takes+' transcripts differ. '+v.verdict+'.'));
-    const n=r.visitors.correct+r.visitors.other+r.visitors.unsure;
-    facts.append(element('p',r.visitors.correct+' of '+n+(n===1?' visitor':' visitors')+' heard the requested value.'));
+    const n=r.visitors&&r.visitors.correct+r.visitors.other+r.visitors.unsure;
+    if(n)facts.append(element('p',r.visitors.correct+' of '+n+(n===1?' visitor':' visitors')+' heard the requested value.'));
     if(r.fix)facts.append(element('p','Suggested fix: '+r.fix.why.toLowerCase()+'. '+r.fix.correct+' of '+r.fix.takes+' fresh takes came back correct.'));
     $('clips').replaceChildren(element('p',r.voice),audio,box);
     if(r.comparison)$('clips').append(element('p','Compare the other voice'),await player(c.id,1,'Comparison recording'));

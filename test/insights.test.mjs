@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
+import {mkdtempSync,rmSync,readdirSync,readFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {exportShowcase} from '../export-showcase.mjs';
 import {benchmark} from '../bench-server.mjs';
 import {publicHandler} from '../portal.mjs';
 import {metrics,publicReport,csv,quantile} from '../public/metrics.mjs';
@@ -136,4 +140,13 @@ test('public challenge hides answers until a visitor responds and exposes only p
   await post('challenge-answer',{id:'te-b03',value:null});assert.deepEqual(w.catalog().showcase,[{id:'te-b03',correct:0,other:1,unsure:1}]);
   assert.equal(b.tasks.flatMap(t=>t.responses).length,0);
   w.purge({id:b.id,confirm:true});assert.deepEqual(w.catalog().showcase,[]);
+});
+test('showcase export publishes only the chosen finding and leaves the database untouched',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'vp-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const source=join(dir,'db.sqlite'),out=join(dir,'site'),w=benchmark(config,async item=>({audio:'YXVkaW8=',transcript:item.id==='te-b03'?'000001942':'5000'}),{path:source,env:{}});
+  const p=w.preview({ids:['te-b03','te-b17'],profiles:['configured'],repetitions:1,concurrency:1}),b=w.start({id:p.id,confirm:true});for(let i=0;i<200&&b.state!=='finished';i++)await delay(2);
+  assert.equal(exportShowcase(['te-b03'],{source,out}),1);
+  const files=readdirSync(out,{recursive:true}).map(String),data=readFileSync(join(out,'challenges.json'),'utf8');
+  assert.deepEqual(files.filter(f=>f.endsWith('.wav')).length,1);assert.ok(!files.some(f=>/sqlite|\.env/.test(f)));assert.ok(!data.includes('te-b17'));assert.ok(!data.includes(b.id));assert.equal(JSON.parse(data)[0].reveal.expected,'0000001942');
+  assert.throws(()=>exportShowcase(['te-01'],{source,out}),/Only findings/);assert.deepEqual(w.catalog().showcase,[]);w.close();
 });

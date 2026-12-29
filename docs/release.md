@@ -10,6 +10,10 @@ Set `PUBLIC_DEMO=true` to start an additional public listener on `PUBLIC_PORT` (
 
 Terminate HTTPS at your reverse proxy and forward only the public port. Preserve the original Host header. Have the proxy set or append the client address in `X-Forwarded-For`, then set `TRUST_PROXY=true` so the 120 requests per minute limit applies to each listener instead of the whole proxy. The portal uses the last address in that header. Leave this off when clients can reach the public port directly, because they could forge the header. Set `PUBLIC_ORIGIN=https://your-domain.example` and restart so generated links point at the public portal. Keep the full evaluator on loopback, access it on the host or through an authenticated SSH tunnel. Anonymous traffic cannot initiate provider calls, enumerate batches or inspect administrative settings.
 
+### Read-only showcase
+
+To host the public challenge without a server, run `node export-showcase.mjs te-b03 hi-b07` with the findings you want to publish. It writes a static site to the ignored `showcase/` folder, which any static host such as Vercel can serve. Answers are compared in the visitor's browser and are not saved. Everything in the folder becomes public, including the clips. The result tables in `showcase-src/index.html` are written by hand, so update them when the evidence changes.
+
 ### Container
 
 ```powershell

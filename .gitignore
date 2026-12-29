@@ -25,3 +25,5 @@ recordings/
 dist/
 test-results/
 playwright-report/
+showcase/
+.vercel/
