@@ -4,6 +4,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {publicHandler} from './portal.mjs';
 import {benchmark} from './bench-server.mjs';
 import {cases} from './public/cases.mjs';
+import {detect, guessLanguage} from './public/message.mjs';
 
 const files = new Map([
   ['/', ['index.html', 'text/html']], ['/style.css', ['style.css', 'text/css']],
@@ -106,9 +107,30 @@ export async function relisten(item, bytes, config, request = fetch) {
     return {verbatim, prism};
   } catch (err) { return {error:'Word-for-word check failed. ' + failure(err.status)}; }
 }
+// Ask Sarvam 105B for realistic test messages. Only drafts with something to check, in the right script, are kept.
+export const industries = {bank:'a bank, about payments, loan instalments, account numbers and one-time codes', clinic:'a clinic, about appointments, test reports, token numbers and consultation fees',
+  delivery:'a parcel delivery service, about delivery times, cash on delivery amounts, order numbers and delivery codes', utility:'an electricity provider, about bills, due dates, consumer numbers and power cuts',
+  travel:'a train and bus booking service, about departure times, ticket fares, booking numbers and boarding codes'};
+export async function draftMessages({industry, language}, config, request = fetch) {
+  const name = cases.find(c => c.language === language).label.split(' ')[0], today = new Date().toISOString().slice(0,10);
+  try {
+    const response = await request(api + 'v2/chat/completions', {method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),
+      headers:{'api-subscription-key':config.key, 'Content-Type':'application/json'},
+      body:JSON.stringify({model:'sarvam-105b', reasoning_effort:null, temperature:.6, max_tokens:1500, messages:[
+        {role:'system', content:'You write short phone messages that an automated voice will read to customers in India. Every number is fictional. Never name a company, brand, hospital or person. Write amounts, dates, times and codes in digits, the way a system would send them.'},
+        {role:'user', content:'Write 5 different messages from ' + industries[industry] + ' in ' + name + (language === 'en-IN' ? '' : ', in its own script, with everyday English words where people use them') +
+          '. Each has one or two sentences and one to three details such as an amount in ₹, an account or reference number, a code, a date with its year in the coming two months (today is ' + today + '), or a time with AM or PM. Reference numbers have 10 or 12 digits. One of them has five zeros in a row. One message has a 6 digit code that starts with 00.'}],
+        response_format:{type:'json_schema', json_schema:{name:'messages', strict:true, schema:{type:'object', additionalProperties:false, required:['messages'],
+          properties:{messages:{type:'array', items:{type:'string'}}}}}}})});
+    if (!response.ok) return {error:'Could not write messages. ' + failure(response.status)};
+    const list = JSON.parse((await response.json()).choices[0].message.content).messages;
+    const good = [...new Set(list.filter(m => typeof m === 'string').map(m => m.trim()))].filter(m => m && m.length <= 500 && detect(m).length && detect(m).every(d => d.type === 'digits' ? d.value.length <= 16 : d.type !== 'date' || d.value.length === 5 || d.value >= today) && guessLanguage(m) === language).slice(0,5);
+    return good.length ? {messages:good} : {error:'No usable message came back. Try again.'};
+  } catch (err) { return {error:'Could not write messages. ' + (err instanceof SyntaxError || err instanceof TypeError && err.message !== 'fetch failed' ? 'The reply was not readable. Try again.' : failure())}; }
+}
 export function makeServer(config, request = fetch, benchOptions) {
   let workspace=benchOptions?.workspace;
-  const bench=()=>workspace ??= benchmark(config,(item,cfg,signal)=>run(item,cfg,request,signal),{relisten:(item,bytes)=>relisten(item,bytes,config,request),...benchOptions});
+  const bench=()=>workspace ??= benchmark(config,(item,cfg,signal)=>run(item,cfg,request,signal),{relisten:(item,bytes)=>relisten(item,bytes,config,request),write:options=>draftMessages(options,config,request),...benchOptions});
   const portal=publicHandler(()=>bench().sharing);
   let running = false;
   return createServer(async (req, res) => {
@@ -141,7 +163,7 @@ export function makeServer(config, request = fetch, benchOptions) {
       if (req.method==='POST' && req.url.startsWith('/api/bench/')) {
         if (req.headers.origin!=='http://'+host || req.headers['content-type']!=='application/json') return send(403,{error:'Use the local app.'});
         const action=req.url.slice(11);
-        if (!['import','preview','start','control','evidence','recheck','testFix','checkMessage','publish','unpublish','invite','revoke','reconcile','purge'].includes(action)) return send(404,{error:'Unknown action.'});
+        if (!['import','preview','start','control','evidence','recheck','testFix','checkMessage','draft','publish','unpublish','invite','revoke','reconcile','purge'].includes(action)) return send(404,{error:'Unknown action.'});
         const parts=[]; let length=0;
         for await (const part of req) {
           length+=part.length;
@@ -210,7 +232,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   if (existsSync(env)) process.loadEnvFile(env);
   const config = settings(process.env);
   const publicMode=process.env.PUBLIC_DEMO==='true';
-  const workspace=publicMode ? benchmark(config,(item,cfg,signal)=>run(item,cfg,fetch,signal),{relisten:(item,bytes)=>relisten(item,bytes,config)}) : undefined;
+  const workspace=publicMode ? benchmark(config,(item,cfg,signal)=>run(item,cfg,fetch,signal),{relisten:(item,bytes)=>relisten(item,bytes,config),write:options=>draftMessages(options,config)}) : undefined;
   const server=makeServer(config,fetch,{workspace});
   server.once('error',()=>{console.error('Could not bind the local port. Check PORT and restart.');process.exitCode=1;});
   server.listen(Number(process.env.PORT||3000),local,()=>{

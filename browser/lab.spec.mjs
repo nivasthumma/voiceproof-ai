@@ -87,12 +87,13 @@ test('check my message shows a risky detail, then proves safer wording',async({p
   const server=makeServer(settings({ENABLE_LIVE_API:'true',SARVAM_API_KEY:'test'}),async(url,o)=>{
     if(url.endsWith('text-to-speech')){speech.push(JSON.parse(o.body).text);return Response.json({audios:[audio]});}
     if(url.endsWith('systemone'))return Response.json({answers:{same:{noul:.9}}});
+    if(url.endsWith('chat/completions'))return Response.json({choices:[{message:{content:JSON.stringify({messages:['మీ ఖాతా 1200000345. బిల్లు ₹1,500.']})}}]});
     return Response.json({transcript:speech.at(-1).includes('సున్నా')?'ఖాతా 1200000345 బిల్లు ₹1,500':'ఖాతా 120000345 బిల్లు ₹1,500'});
   },{path:':memory:',env:{}});
   server.listen(0,'127.0.0.1');await once(server,'listening');
   try{
     page.on('dialog',d=>d.accept());await page.goto('http://127.0.0.1:'+server.address().port+'/');await page.getByRole('link',{name:'Check my message'}).click();
-    await page.locator('#text').fill('మీ ఖాతా 1200000345. బిల్లు ₹1,500.');await expect(page.locator('#language')).toHaveValue('te-IN');await expect(page.locator('.chip')).toHaveCount(2);
+    await page.locator('#language').selectOption('te-IN');await page.locator('#write').click();await page.getByRole('button',{name:'Use this message'}).click();await expect(page.locator('#text')).toHaveValue('మీ ఖాతా 1200000345. బిల్లు ₹1,500.');await expect(page.locator('#language')).toHaveValue('te-IN');await expect(page.locator('#found .chip')).toHaveCount(2);
     await page.locator('#run').click();await expect(page.locator('#result h2').first()).toContainText('Risky',{timeout:15000});
     await expect(page.locator('.detail.risky')).toContainText('120000345 in 3 of 3');await expect(page.locator('.detail.clear')).toContainText('₹1,500');
     await page.getByRole('button',{name:'Test this wording with 3 takes'}).click();await expect(page.locator('#result h2').last()).toHaveText('No problem found in 3 takes',{timeout:15000});

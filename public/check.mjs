@@ -13,7 +13,7 @@ function preview(){
   const text=$('text').value,details=detect(text),missed=skipped(text);if(!picked)$('language').value=guessLanguage(text);
   $('found').replaceChildren(...(details.length?[element('p','We will check:'),...details.map(d=>element('span',d.raw+' · '+names[d.type],'chip'))]:text.trim()?[element('p','No amount, number, date or time found yet. Names and one or two digit numbers are not checked.')]:[]),
     ...(missed.length?[element('p','Not checked: '+missed.join(', ')+'. Listen for these yourself.','fine')]:[]));
-  $('run').disabled=busy||!live||!details.length;
+  $('run').disabled=busy||!live||!details.length;$('write').disabled=busy||!live;
 }
 async function finished(id){
   for(;;){const b=(await api()).batches.find(b=>b.id===id);if(!b||!['running','paused'].includes(b.state))return b;$('progress').textContent='Generating take '+Math.min(3,b.tasks.filter(t=>t.state!=='queued').length)+' of 3…';await new Promise(r=>setTimeout(r,700));}
@@ -56,6 +56,17 @@ async function guard(fn){
 }
 $('text').oninput=preview;$('language').onchange=()=>{picked=true;};
 for(const b of document.querySelectorAll('.sample'))b.onclick=()=>{$('text').value=b.textContent;picked=false;preview();$('text').focus();};
+$('write').onclick=()=>guard(async()=>{
+  const language=$('language').value;
+  if(!confirm('Ask Sarvam 105B for up to 5 '+languages[language]+' messages? This uses 1 chat request.'))return;
+  $('progress').textContent='Writing messages…';
+  const {messages}=await api('draft',{industry:$('industry').value,language,confirm:true});
+  $('drafts').replaceChildren(...messages.map(text=>{
+    const card=element('div','','draft'),use=element('button','Use this message');use.type='button';
+    use.onclick=()=>{$('text').value=text;$('language').value=language;picked=true;preview();$('text').focus();};
+    card.append(element('p',text),...detect(text).map(d=>element('span',d.raw+' · '+names[d.type],'chip')),use);return card;
+  }),element('p','Ask a native speaker to read these before using them with customers.','fine'));
+});
 $('form').onsubmit=e=>{e.preventDefault();guard(async()=>{
   const body={text:$('text').value.trim(),language:$('language').value,profile:$('profile').value};
   if(!confirm('Generate 3 clips? This uses 3 speech, 6 transcription and 3 Prism requests.'))return;

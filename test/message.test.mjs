@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {benchmark} from '../bench-server.mjs';
-import {settings} from '../server.mjs';
+import {settings,draftMessages} from '../server.mjs';
 import {detect,skipped,compare,guessLanguage,summarize} from '../public/message.mjs';
 import {evaluate} from '../public/evaluate.mjs';
 import {suggestFix} from '../public/fixes.mjs';
@@ -67,5 +67,22 @@ test('checking a message generates three takes, stores a finding and tests its f
     const f=await done(w.testFix({caseId:item.id,confirm:true}));await w.recheck({caseId:f.tasks[0].item.id,confirm:true});assert.equal(summarize(f.tasks[0].item,f.tasks)[0].level,'clear');
     const rows=findings(w.catalog().batches.flatMap(b=>b.tasks));assert.equal(rows.length,1);assert.equal(rows[0].title,'Message: 1 digit missing');assert.deepEqual([rows[0].fix.takes,rows[0].fix.correct],[3,3]);
     await done(w.checkMessage({...message,confirm:true}));assert.equal(w.catalog().cases.filter(c=>c.id===item.id).length,1);assert.equal(said.length,9);
+  }finally{w.close();}
+});
+test('drafted messages use structured output and drop anything that cannot be checked',async()=>{
+  const cfg=settings({ENABLE_LIVE_API:'true',SARVAM_API_KEY:'secret-key'});let sent;
+  const reply=content=>async(url,o)=>{sent={url,body:JSON.parse(o.body)};return Response.json({choices:[{message:{content}}]});},ask=request=>draftMessages({industry:'bank',language:'te-IN'},cfg,request);
+  const good='మీ ఖాతా 1200000345. బిల్లు ₹1,500.';
+  assert.deepEqual(await ask(reply(JSON.stringify({messages:[good,good,'Your bill is ₹1,500','మీ బిల్లు 15/08/2024 లోపు','నమస్కారం',7,'మీ OTP 000194 '+'అ'.repeat(500)]}))),{messages:[good]});
+  assert.equal(sent.url,'https://api.sarvam.ai/v2/chat/completions');assert.equal(sent.body.model,'sarvam-105b');assert.equal(sent.body.response_format.json_schema.strict,true);assert.equal(sent.body.reasoning_effort,null);assert.ok(!JSON.stringify(sent.body).includes('secret-key'));
+  assert.match((await ask(reply(null))).error,/not readable|Try again/);assert.match((await ask(reply('not json'))).error,/not readable/);assert.match((await ask(reply('{"messages":["hello"]}'))).error,/No usable/);
+  assert.match((await ask(async()=>new Response('secret-key',{status:402}))).error,/credit balance/);
+});
+test('drafting needs confirmation, valid choices and room in the credit limit',async()=>{
+  const cfg=settings({ENABLE_LIVE_API:'true',SARVAM_API_KEY:'mock'});let calls=0;
+  const w=benchmark(cfg,async()=>({}),{path:':memory:',env:{DAILY_CREDIT_LIMIT:'1',CREDITS_PER_RUN_CAP:'1'},write:async()=>{calls++;return {messages:['x']};}}),ok={industry:'bank',language:'te-IN',confirm:true};
+  try{
+    for(const bad of [{...ok,confirm:false},{...ok,industry:'constructor'},{...ok,language:'xx'}])await assert.rejects(w.draft(bad));
+    assert.equal(calls,0);assert.deepEqual(await w.draft(ok),{messages:['x']});await assert.rejects(w.draft(ok),/Daily credit/);assert.equal(calls,1);
   }finally{w.close();}
 });

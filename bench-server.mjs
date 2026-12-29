@@ -10,7 +10,7 @@ import {detect} from './public/message.mjs';
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const bounded=(value,max)=>Number.isInteger(value)&&value>=1&&value<=max;
 const configuredLimit=(value,fallback,cap)=>bounded(Number(value),cap)?Number(value):fallback;
-export function benchmark(config,perform,{path,env=process.env,relisten}={}){
+export function benchmark(config,perform,{path,env=process.env,relisten,write}={}){
   if(!path){mkdirSync(new URL('./local/',import.meta.url),{recursive:true});path=new URL('./local/benchmark.sqlite',import.meta.url);}
   const db=new DatabaseSync(path);
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON;
@@ -117,7 +117,7 @@ export function benchmark(config,perform,{path,env=process.env,relisten}={}){
     }
   }
   function remember(row){db.prepare('INSERT INTO imports VALUES (?,?)').run(row.id,JSON.stringify(row));cases.push(row);}
-  let checking=false;
+  let checking=false,writing=false;
   const get=id=>batches.get(id)||fail('Unknown batch.',404);
   return {
     sharing:invitations,
@@ -125,6 +125,14 @@ export function benchmark(config,perform,{path,env=process.env,relisten}={}){
     revoke(body){return invitations.revoke(body);},
     publish(body){return invitations.publish(body);},
     unpublish(body){return invitations.unpublish(body);},
+    async draft({industry,language,confirm}){
+      if(!config.live||!config.key||!write)fail('Live requests are disabled.',403);
+      if(confirm!==true)fail('Confirm the request first.');
+      if(!['bank','clinic','delivery','utility','travel'].includes(industry)||!library.some(c=>c.language===language))fail('Choose a business and a language.');
+      if(writing)fail('Messages are already being written.',409);
+      this.reserveLab();writing=true;
+      try{const result=await write({industry,language});if(result.error)fail(result.error,502);return result;}finally{writing=false;}
+    },
     checkMessage({text,language,profile='configured',confirm}){
       if(!config.live||!config.key)fail('Live requests are disabled.',403);
       if(confirm!==true)fail('Confirm the check first.');
